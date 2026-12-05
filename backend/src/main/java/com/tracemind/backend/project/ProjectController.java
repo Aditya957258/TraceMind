@@ -45,12 +45,24 @@ public class ProjectController {
     public Project createProject(
             @Valid @RequestBody CreateProjectRequest request) {
 
+        String repositoryUrl = request.repositoryUrl()
+                .trim()
+                .replaceAll("/+$", "");
+
+        if (projectRepository.existsByRepositoryUrlIgnoreCaseIn(
+                List.of(repositoryUrl, repositoryUrl + "/"))) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "A project with this GitHub repository already exists"
+            );
+        }
+
         Project project = new Project(
                 request.name().trim(),
                 request.description() == null
                         ? null
                         : request.description().trim(),
-                request.repositoryUrl().trim()
+                repositoryUrl
         );
 
         return projectRepository.save(project);

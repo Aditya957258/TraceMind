@@ -11,6 +11,7 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -97,6 +98,31 @@ class ProjectControllerTest {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.description").doesNotExist());
+    }
+
+    @Test
+    void createProjectRejectsDuplicateRepositoryUrl() throws Exception {
+        when(projectRepository.existsByRepositoryUrlIgnoreCaseIn(any()))
+                .thenReturn(true);
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Stylentra Copy",
+                                  "description": "Duplicate repository",
+                                  "repositoryUrl": "https://github.com/Aditya957258/Stylentra-E-Commerce-Website/"
+                                }
+                                """))
+                .andExpect(status().isConflict());
+
+        verify(projectRepository).existsByRepositoryUrlIgnoreCaseIn(
+                eq(List.of(
+                        "https://github.com/Aditya957258/Stylentra-E-Commerce-Website",
+                        "https://github.com/Aditya957258/Stylentra-E-Commerce-Website/"
+                ))
+        );
+        verify(projectRepository, never()).save(any(Project.class));
     }
 
     @Test
