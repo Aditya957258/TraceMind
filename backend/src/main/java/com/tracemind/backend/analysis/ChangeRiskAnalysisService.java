@@ -1,12 +1,17 @@
+
 package com.tracemind.backend.analysis;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,6 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class ChangeRiskAnalysisService {
 
+    private static final Logger log =
+            LoggerFactory.getLogger(ChangeRiskAnalysisService.class);
+
     private static final Pattern REPOSITORY_NAME =
             Pattern.compile("[A-Za-z0-9_.-]{1,100}");
 
@@ -26,21 +34,46 @@ public class ChangeRiskAnalysisService {
 
     private final RestClient github;
     private final RiskScoringService riskScoringService;
+    private final DependencyAnalysisService dependencyAnalysisService;
 
     public ChangeRiskAnalysisService() {
-        this(RestClient.builder(), new RiskScoringService());
+        this(
+                RestClient.builder(),
+                new RiskScoringService(),
+                new DependencyAnalysisService()
+        );
     }
 
     @Autowired
     public ChangeRiskAnalysisService(
+            RiskScoringService riskScoringService,
+            DependencyAnalysisService dependencyAnalysisService) {
+        this(
+                RestClient.builder(),
+                riskScoringService,
+                dependencyAnalysisService
+        );
+    }
+
+    // Retained for compatibility with the existing tests.
+    ChangeRiskAnalysisService(
+            RestClient.Builder builder,
             RiskScoringService riskScoringService) {
-        this(RestClient.builder(), riskScoringService);
+        this(
+                builder,
+                riskScoringService,
+                new DependencyAnalysisService()
+        );
     }
 
     ChangeRiskAnalysisService(
             RestClient.Builder builder,
-            RiskScoringService riskScoringService) {
+            RiskScoringService riskScoringService,
+            DependencyAnalysisService dependencyAnalysisService) {
+
         this.riskScoringService = riskScoringService;
+        this.dependencyAnalysisService = dependencyAnalysisService;
+
         this.github = builder
                 .baseUrl("https://api.github.com")
                 .defaultHeader("Accept", "application/vnd.github+json")
@@ -72,6 +105,7 @@ public class ChangeRiskAnalysisService {
 
             List<Map<String, Object>> changedFiles = new ArrayList<>();
             List<Map<String, Object>> findings = new ArrayList<>();
+
             int totalAdditions = 0;
             int totalDeletions = 0;
 
@@ -95,12 +129,23 @@ public class ChangeRiskAnalysisService {
                 changed.put("additions", additions);
                 changed.put("deletions", deletions);
                 changed.put("changes", changes);
+
                 changedFiles.add(changed);
 
                 classifyChange(path, status, changes, findings);
             }
 
+            // Analyze dependencies on the PR base branch.
+            Map<String, Object> dependencyImpact =
+                    buildDependencyImpact(
+                            owner,
+                            repo,
+                            base,
+                            changedFiles
+                    );
+
             Map<String, Object> result = new LinkedHashMap<>();
+
             result.put("repository", owner + "/" + repo);
             result.put("base", base);
             result.put("head", head);
@@ -109,17 +154,25 @@ public class ChangeRiskAnalysisService {
             result.put("totalAdditions", totalAdditions);
             result.put("totalDeletions", totalDeletions);
             result.put("changedFiles", changedFiles);
+
+            // Existing risk-scoring behavior remains unchanged.
             result.put("findingCount", findings.size());
             result.putAll(riskScoringService.calculate(findings));
             result.put("findings", findings);
+
+            // New dependency-impact information.
+            result.put("dependencyImpact", dependencyImpact);
+
             result.put(
                     "note",
                     "Heuristic change-risk assessment. Review findings before merging."
             );
+
             return result;
 
         } catch (ResponseStatusException ex) {
             throw ex;
+
         } catch (RestClientResponseException ex) {
             int code = ex.getStatusCode().value();
 
@@ -138,11 +191,228 @@ public class ChangeRiskAnalysisService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "GitHub commit comparison failed.");
+
         } catch (RestClientException ex) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "Unable to connect to GitHub.");
         }
+    }
+
+    /**
+     * Calculates dependency impact for files changed in the PR.
+     * Dependency analysis uses the base branch.
+     *
+     * Failure of dependency analysis does not prevent the
+     * existing PR risk assessment from being returned.
+     */
+    private Map<String, Object> buildDependencyImpact(
+            String owner,
+            String repo,
+            String base,
+            List<Map<String, Object>> changedFiles) {
+
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        result.put("status", "UNAVAILABLE");
+        result.put("analyzedRef", base);
+
+        try {
+            Map<String, Object> dependencyResult =
+                    dependencyAnalysisService.analyze(
+                            owner,
+                            repo,
+                            base
+                    );
+
+            if (dependencyResult == null) {
+                result.put(
+                        "reason",
+                        "Dependency analysis returned an empty response."
+                );
+                return result;
+            }
+
+            Object rawSourceFiles = dependencyResult.get("sourceFiles");
+
+            if (!(rawSourceFiles instanceof List<?>)) {
+                result.put(
+                        "reason",
+                        "Dependency analysis returned an unexpected source-file response."
+                );
+                return result;
+            }
+
+            Set<String> sourceFiles =
+                    new LinkedHashSet<>(stringList(rawSourceFiles));
+
+            Set<String> analyzedFiles =
+                    new LinkedHashSet<>(
+                            stringList(dependencyResult.get("analyzedFiles"))
+                    );
+
+            Object rawImpact = dependencyResult.get("impactAnalysis");
+
+            if (!(rawImpact instanceof Map<?, ?> impactAnalysis)) {
+                result.put(
+                        "reason",
+                        "Dependency analysis returned an unexpected response."
+                );
+                return result;
+            }
+
+            List<Map<String, Object>> impactedFiles = new ArrayList<>();
+
+            Set<String> allDirectDependents = new LinkedHashSet<>();
+            Set<String> allTransitiveDependents = new LinkedHashSet<>();
+
+            int changedFilesWithImpact = 0;
+            int changedSourceFileCount = 0;
+            int analyzedChangedFileCount = 0;
+
+            for (Map<String, Object> changedFile : changedFiles) {
+
+                String path = String.valueOf(changedFile.get("file"));
+
+                // Unsupported files do not count toward source-analysis coverage.
+                if (!sourceFiles.contains(path)) {
+                    continue;
+                }
+
+                changedSourceFileCount++;
+
+                // A discovered source file may have been skipped by analysis limits.
+                if (!analyzedFiles.contains(path)) {
+                    continue;
+                }
+
+                Object rawFileImpact = impactAnalysis.get(path);
+
+                if (!(rawFileImpact instanceof Map<?, ?> fileImpact)) {
+                    result.put(
+                            "reason",
+                            "Dependency analysis returned an incomplete impact graph."
+                    );
+                    return result;
+                }
+
+                analyzedChangedFileCount++;
+
+                List<String> directDependents =
+                        stringList(fileImpact.get("directDependents"));
+
+                List<String> transitiveDependents =
+                        stringList(fileImpact.get("transitiveDependents"));
+
+                allDirectDependents.addAll(directDependents);
+                allTransitiveDependents.addAll(transitiveDependents);
+
+                int impactCount =
+                        directDependents.size()
+                                + transitiveDependents.size();
+
+                if (impactCount > 0) {
+                    changedFilesWithImpact++;
+                }
+
+                Map<String, Object> fileResult = new LinkedHashMap<>();
+
+                fileResult.put("file", path);
+                fileResult.put("directDependents", directDependents);
+                fileResult.put(
+                        "transitiveDependents",
+                        transitiveDependents
+                );
+                fileResult.put("impactCount", impactCount);
+
+                impactedFiles.add(fileResult);
+            }
+
+            result.put("status", "AVAILABLE");
+            result.put("changedSourceFileCount", changedSourceFileCount);
+            result.put(
+                    "analyzedChangedFileCount",
+                    analyzedChangedFileCount
+            );
+            result.put(
+                    "changedFileCoverageComplete",
+                    changedSourceFileCount == analyzedChangedFileCount
+            );
+            result.put("changedFilesWithImpact", changedFilesWithImpact);
+
+            result.put(
+                    "totalDirectDependents",
+                    allDirectDependents.size()
+            );
+
+            result.put(
+                    "totalTransitiveDependents",
+                    allTransitiveDependents.size()
+            );
+
+            result.put("files", impactedFiles);
+
+            for (String coverageField : List.of(
+                    "sourceFileCount",
+                    "analyzedFileCount",
+                    "skippedFileCount"
+            )) {
+                Object coverageValue = dependencyResult.get(coverageField);
+
+                if (coverageValue instanceof Number) {
+                    result.put(coverageField, coverageValue);
+                }
+            }
+
+            result.put(
+                    "truncated",
+                    dependencyResult.get("truncated")
+            );
+            result.put("note", dependencyResult.get("note"));
+
+        } catch (ResponseStatusException ex) {
+            result.put(
+                    "reason",
+                    ex.getReason() != null
+                            ? ex.getReason()
+                            : "Dependency analysis could not be completed."
+            );
+
+        } catch (RuntimeException ex) {
+            log.warn(
+                    "Dependency impact analysis failed for {}/{} at ref {}",
+                    owner,
+                    repo,
+                    base,
+                    ex
+            );
+            result.put(
+                    "reason",
+                    "Dependency analysis could not be completed."
+            );
+        }
+
+        return result;
+    }
+
+    /**
+     * Safely converts a response value into a list of strings.
+     */
+    private List<String> stringList(Object value) {
+
+        if (!(value instanceof List<?> values)) {
+            return List.of();
+        }
+
+        List<String> result = new ArrayList<>();
+
+        for (Object item : values) {
+            if (item instanceof String path) {
+                result.add(path);
+            }
+        }
+
+        return result;
     }
 
     private void classifyChange(
@@ -152,6 +422,7 @@ public class ChangeRiskAnalysisService {
             List<Map<String, Object>> findings) {
 
         String lower = path.toLowerCase(Locale.ROOT);
+
         String severity = null;
         String rule = null;
         String explanation = null;
@@ -159,16 +430,20 @@ public class ChangeRiskAnalysisService {
 
         if (lower.matches(".*(^|/)(security|auth|authentication|authorization)(/|\\.|$).*")
                 || lower.matches(".*(securityconfig|securityfilter|authconfig).*")) {
+
             severity = "HIGH";
             rule = "Security-sensitive file changed";
             explanation = "The changed path appears related to authentication, authorization, or security.";
             recommendation = "Review access-control behavior and add or run security-focused tests.";
+
         } else if (lower.startsWith(".github/workflows/")
                 || lower.contains("/.github/workflows/")) {
+
             severity = "MEDIUM";
             rule = "CI workflow changed";
             explanation = "Changes to CI workflows can alter build, test, or release automation.";
             recommendation = "Review workflow permissions and commands, then run the affected CI pipeline.";
+
         } else if (lower.matches(".*(^|/)(application|application-[^/]+)\\.(properties|yml|yaml)$")
                 || lower.endsWith(".env")
                 || lower.endsWith(".env.example")
@@ -179,16 +454,21 @@ public class ChangeRiskAnalysisService {
                 || lower.endsWith("build.gradle.kts")
                 || lower.endsWith("settings.gradle")
                 || lower.endsWith("settings.gradle.kts")) {
+
             severity = "MEDIUM";
             rule = "Configuration or dependency file changed";
             explanation = "Configuration or dependency changes can affect runtime behavior across the application.";
             recommendation = "Review configuration differences and run relevant integration or build checks.";
+
         } else if ("removed".equalsIgnoreCase(status)) {
+
             severity = "MEDIUM";
             rule = "File removed";
             explanation = "Removing a file may break references or functionality elsewhere in the repository.";
             recommendation = "Check references and run tests covering the removed file's responsibilities.";
+
         } else if (changes >= 300) {
+
             severity = "MEDIUM";
             rule = "Large change";
             explanation = "This file contains a large number of changed lines, increasing review complexity.";
@@ -200,11 +480,13 @@ public class ChangeRiskAnalysisService {
         }
 
         Map<String, Object> finding = new LinkedHashMap<>();
+
         finding.put("file", path);
         finding.put("severity", severity);
         finding.put("rule", rule);
         finding.put("explanation", explanation);
         finding.put("recommendation", recommendation);
+
         findings.add(finding);
     }
 
@@ -213,26 +495,32 @@ public class ChangeRiskAnalysisService {
     }
 
     private void validateName(String value, String label) {
+
         if (value == null
                 || !REPOSITORY_NAME.matcher(value).matches()
                 || ".".equals(value)
                 || "..".equals(value)) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Invalid GitHub " + label + " name.");
+                    "Invalid GitHub " + label + " name."
+            );
         }
     }
 
     private void validateRef(String value, String label) {
+
         if (value == null
                 || !SAFE_REF.matcher(value).matches()
                 || value.startsWith("/")
                 || value.endsWith("/")
                 || value.contains("..")
                 || value.contains("//")) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Invalid comparison " + label + " reference.");
+                    "Invalid comparison " + label + " reference."
+            );
         }
     }
 }

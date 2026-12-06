@@ -35,6 +35,9 @@ public class DependencyAnalysisService {
             ".json", ".css", ".scss"
     );
 
+    private static final Pattern SAFE_REF =
+            Pattern.compile("[A-Za-z0-9_./-]{1,200}");
+
     private static final Pattern JS_IMPORT_PATTERN = Pattern.compile(
             "(?m)^\\s*(?:import\\s+(?:[\\s\\S]*?\\s+from\\s+)?"
                     + "|export\\s+[\\s\\S]*?\\s+from\\s+)"
@@ -86,9 +89,28 @@ public class DependencyAnalysisService {
         this.github = configuredBuilder.build();
     }
 
+    /**
+     * Preserves the original API behavior by analyzing the default branch.
+     */
     public Map<String, Object> analyze(String owner, String repo) {
+        return analyze(owner, repo, null);
+    }
+
+    /**
+     * Analyzes dependencies and impact for a specified branch, tag, or commit.
+     * If ref is null, the repository's default branch is used.
+     */
+    public Map<String, Object> analyze(
+            String owner,
+            String repo,
+            String requestedRef) {
+
         validateRepositoryName(owner, "owner");
         validateRepositoryName(repo, "repository");
+
+        if (requestedRef != null) {
+            validateRef(requestedRef);
+        }
 
         try {
             Map<?, ?> metadata = github.get()
@@ -97,13 +119,17 @@ public class DependencyAnalysisService {
                     .body(Map.class);
 
             if (metadata == null
-                    || !(metadata.get("default_branch") instanceof String branch)
-                    || branch.isBlank()) {
+                    || !(metadata.get("default_branch") instanceof String defaultBranch)
+                    || defaultBranch.isBlank()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
                         "GitHub returned invalid repository metadata."
                 );
             }
+
+            String branch = requestedRef == null
+                    ? defaultBranch
+                    : requestedRef;
 
             Map<?, ?> treeResponse = github.get()
                     .uri(uriBuilder -> uriBuilder
@@ -121,7 +147,6 @@ public class DependencyAnalysisService {
                 );
             }
 
-            // Source files and resolvable resources are indexed separately.
             Set<String> repositoryFiles = new LinkedHashSet<>();
             Set<String> sourceFiles = new LinkedHashSet<>();
             List<Map<String, Object>> fileEntries = new ArrayList<>();
@@ -153,15 +178,12 @@ public class DependencyAnalysisService {
             List<String> analyzedFiles = new ArrayList<>();
             Map<String, String> analyzedSources = new LinkedHashMap<>();
 
-            // Qualified Java type name -> source file path.
             Map<String, String> javaTypes = new LinkedHashMap<>();
-
-            // Source file path -> declared Java package.
             Map<String, String> javaPackages = new LinkedHashMap<>();
 
             int skippedFiles = 0;
 
-            // Pass 1: fetch source files and build the Java index.
+            // Pass 1: fetch source files and index Java types.
             for (Map<String, Object> entry : fileEntries) {
                 if (analyzedSources.size() >= MAX_FILES) {
                     skippedFiles++;
@@ -177,7 +199,12 @@ public class DependencyAnalysisService {
                 }
 
                 String path = String.valueOf(entry.get("path"));
-                String sha = String.valueOf(entry.get("sha"));
+                Object shaValue = entry.get("sha");
+
+                if (!(shaValue instanceof String sha) || sha.isBlank()) {
+                    skippedFiles++;
+                    continue;
+                }
 
                 Map<?, ?> blob = github.get()
                         .uri("/repos/{owner}/{repo}/git/blobs/{sha}",
@@ -211,9 +238,10 @@ public class DependencyAnalysisService {
             List<Map<String, Object>> dependencies = new ArrayList<>();
             List<Map<String, Object>> unresolvedImports = new ArrayList<>();
 
-            // Pass 2: resolve imports after the Java index is complete.
+            // Pass 2: resolve imports using the complete source index.
             for (Map.Entry<String, String> sourceEntry
                     : analyzedSources.entrySet()) {
+
                 extractDependencies(
                         sourceEntry.getKey(),
                         sourceEntry.getValue(),
@@ -227,18 +255,21 @@ public class DependencyAnalysisService {
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("repository", metadata.get("full_name"));
-            response.put("defaultBranch", branch);
+            response.put("defaultBranch", defaultBranch);
+            response.put("analyzedRef", branch);
             response.put("sourceFileCount", sourceFiles.size());
             response.put("analyzedFileCount", analyzedFiles.size());
             response.put("skippedFileCount", skippedFiles);
-            response.put("truncated", Boolean.TRUE.equals(
-                    treeResponse.get("truncated")));
+            response.put(
+                    "truncated",
+                    Boolean.TRUE.equals(treeResponse.get("truncated"))
+            );
             response.put("dependencyCount", dependencies.size());
             response.put("unresolvedImportCount", unresolvedImports.size());
+            response.put("sourceFiles", new ArrayList<>(sourceFiles));
             response.put("analyzedFiles", analyzedFiles);
             response.put("dependencies", dependencies);
 
-            // New: identify files affected by a change to each analyzed file.
             response.put(
                     "impactAnalysis",
                     calculateImpactAnalysis(analyzedFiles, dependencies)
@@ -255,13 +286,15 @@ public class DependencyAnalysisService {
 
         } catch (ResponseStatusException ex) {
             throw ex;
+
         } catch (RestClientResponseException ex) {
             int code = ex.getStatusCode().value();
 
             if (code == 404) {
                 throw new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "Repository or source file not found, or not publicly accessible."
+                        "Repository, reference, or source file not found, "
+                                + "or not publicly accessible."
                 );
             }
 
@@ -294,8 +327,8 @@ public class DependencyAnalysisService {
     /**
      * Calculates direct and transitive source-file dependents.
      *
-     * A dependency edge A -> B means A imports B. Therefore, changing B
-     * may affect A. The reverse graph makes this traversal efficient.
+     * If A imports B, changing B may affect A. The reverse graph
+     * makes this traversal efficient.
      */
     private Map<String, Object> calculateImpactAnalysis(
             List<String> analyzedFiles,
@@ -322,7 +355,6 @@ public class DependencyAnalysisService {
                 continue;
             }
 
-            // If source imports target, source depends on target.
             reverseGraph.get(target).add(source);
         }
 
@@ -364,7 +396,6 @@ public class DependencyAnalysisService {
                 firstLevel = false;
             }
 
-            // Stable output makes API responses and tests deterministic.
             directDependents.sort(String::compareTo);
             transitiveDependents.sort(String::compareTo);
 
@@ -439,8 +470,6 @@ public class DependencyAnalysisService {
                 String importPath = matcher.group(2);
                 String resolutionPath = importPath;
 
-                // Keep the original import for display, but resolve a static
-                // member import against its declaring type.
                 if (matcher.group(1) != null) {
                     int lastDot = resolutionPath.lastIndexOf('.');
 
@@ -451,6 +480,7 @@ public class DependencyAnalysisService {
 
                 imports.add(new ImportReference(importPath, resolutionPath));
             }
+
         } else {
             Matcher importsMatcher = JS_IMPORT_PATTERN.matcher(source);
 
@@ -540,8 +570,6 @@ public class DependencyAnalysisService {
             dependency.put("target", resolvedPath);
             dependency.put("kind", "internal");
         } else {
-            // JDK and third-party imports are external unless they resolve
-            // to a source file present in this repository.
             dependency.put("kind", "external");
         }
 
@@ -554,40 +582,31 @@ public class DependencyAnalysisService {
             Map<String, String> javaTypes,
             Map<String, String> javaPackages) {
 
-        // A wildcard can refer to a package or to a type's nested types.
         if (importPath.endsWith(".*")) {
             String wildcardBase = importPath.substring(
                     0, importPath.length() - 2
             );
 
-            // For example, Outer.* can refer to nested types declared
-            // inside Outer.java.
             String enclosingType = javaTypes.get(wildcardBase);
 
             if (enclosingType != null && !enclosingType.equals(sourcePath)) {
                 return List.of(enclosingType);
             }
 
-            // A package wildcard can match multiple repository files.
-            List<String> packageMatches = javaPackages.entrySet().stream()
+            return javaPackages.entrySet().stream()
                     .filter(entry -> wildcardBase.equals(entry.getValue()))
                     .map(Map.Entry::getKey)
                     .filter(path -> !path.equals(sourcePath))
                     .sorted()
                     .toList();
-
-            return packageMatches;
         }
 
-        // Exact fully qualified type import.
         String exactMatch = javaTypes.get(importPath);
 
         if (exactMatch != null && !exactMatch.equals(sourcePath)) {
             return List.of(exactMatch);
         }
 
-        // Nested type imports such as com.acme.Outer.Inner resolve to
-        // the source file declaring the longest known enclosing type.
         String candidate = importPath;
 
         while (candidate.contains(".")) {
@@ -736,6 +755,32 @@ public class DependencyAnalysisService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Invalid GitHub " + label + " name."
+            );
+        }
+    }
+
+    private void validateRef(String ref) {
+        boolean invalid = !SAFE_REF.matcher(ref).matches()
+                || ref.startsWith("/")
+                || ref.endsWith("/")
+                || ref.contains("..")
+                || ref.contains("//");
+
+        if (!invalid) {
+            for (String component : ref.split("/")) {
+                if (component.startsWith(".")
+                        || component.endsWith(".")
+                        || component.endsWith(".lock")) {
+                    invalid = true;
+                    break;
+                }
+            }
+        }
+
+        if (invalid) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid dependency analysis reference."
             );
         }
     }
