@@ -1086,6 +1086,7 @@ function App() {
   ) {
     event.preventDefault();
     setChangeRiskError("");
+    setChangeRisk(null);
 
     const url = analysisUrl.trim();
     const base = changeBase.trim();
