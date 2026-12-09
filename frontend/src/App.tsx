@@ -124,6 +124,32 @@ type ChangedFile = {
   changes: number;
 };
 
+type DependencyImpactFile = {
+  file: string;
+  baseFile?: string;
+  directDependents: string[];
+  transitiveDependents: string[];
+  impactCount: number;
+};
+
+type DependencyImpact = {
+  status: "AVAILABLE" | "UNAVAILABLE";
+  analyzedRef: string;
+  reason?: string;
+  changedSourceFileCount?: number;
+  analyzedChangedFileCount?: number;
+  changedFileCoverageComplete?: boolean;
+  changedFilesWithImpact?: number;
+  totalDirectDependents?: number;
+  totalTransitiveDependents?: number;
+  files?: DependencyImpactFile[];
+  sourceFileCount?: number;
+  analyzedFileCount?: number;
+  skippedFileCount?: number;
+  truncated?: boolean | null;
+  note?: string | null;
+};
+
 type ChangeRiskResult = {
   repository: string;
   base: string;
@@ -138,6 +164,7 @@ type ChangeRiskResult = {
   riskLevel: string;
   severityCounts: { high: number; medium: number; low: number };
   findings: ChangeRiskFinding[];
+  dependencyImpact: DependencyImpact;
   note: string;
 };
 
@@ -351,6 +378,56 @@ function isChangedFile(value: unknown): value is ChangedFile {
   );
 }
 
+function isDependencyImpactFile(
+  value: unknown,
+): value is DependencyImpactFile {
+  return (
+    isRecord(value) &&
+    typeof value.file === "string" &&
+    (value.baseFile === undefined || typeof value.baseFile === "string") &&
+    isStringArray(value.directDependents) &&
+    isStringArray(value.transitiveDependents) &&
+    isNonNegativeNumber(value.impactCount)
+  );
+}
+
+function isDependencyImpact(value: unknown): value is DependencyImpact {
+  if (
+    !isRecord(value) ||
+    (value.status !== "AVAILABLE" && value.status !== "UNAVAILABLE") ||
+    typeof value.analyzedRef !== "string"
+  ) {
+    return false;
+  }
+
+  if (value.status === "UNAVAILABLE") {
+    return value.reason === undefined || typeof value.reason === "string";
+  }
+
+  return (
+    isNonNegativeNumber(value.changedSourceFileCount) &&
+    isNonNegativeNumber(value.analyzedChangedFileCount) &&
+    typeof value.changedFileCoverageComplete === "boolean" &&
+    isNonNegativeNumber(value.changedFilesWithImpact) &&
+    isNonNegativeNumber(value.totalDirectDependents) &&
+    isNonNegativeNumber(value.totalTransitiveDependents) &&
+    Array.isArray(value.files) &&
+    value.files.every(isDependencyImpactFile) &&
+    (value.sourceFileCount === undefined ||
+      isNonNegativeNumber(value.sourceFileCount)) &&
+    (value.analyzedFileCount === undefined ||
+      isNonNegativeNumber(value.analyzedFileCount)) &&
+    (value.skippedFileCount === undefined ||
+      isNonNegativeNumber(value.skippedFileCount)) &&
+    (value.truncated === undefined ||
+      value.truncated === null ||
+      typeof value.truncated === "boolean") &&
+    (value.note === undefined ||
+      value.note === null ||
+      typeof value.note === "string")
+  );
+}
+
 function isChangeRiskResult(value: unknown): value is ChangeRiskResult {
   return (
     isRecord(value) &&
@@ -373,6 +450,7 @@ function isChangeRiskResult(value: unknown): value is ChangeRiskResult {
     isNonNegativeNumber(value.severityCounts.low) &&
     Array.isArray(value.findings) &&
     value.findings.every(isChangeRiskFinding) &&
+    isDependencyImpact(value.dependencyImpact) &&
     typeof value.note === "string"
   );
 }
@@ -2506,6 +2584,170 @@ function App() {
                         </div>
                       ))}
                     </div>
+                  )}
+                </div>
+
+                <div className="language-section dependency-impact-section">
+                  <h4>Dependency impact</h4>
+
+                  {changeRisk.dependencyImpact.status === "UNAVAILABLE" ? (
+                    <div className="empty-panel">
+                      <h3>Dependency analysis unavailable</h3>
+                      <p>
+                        {changeRisk.dependencyImpact.reason ??
+                          "Dependency analysis could not be completed for this comparison."}
+                      </p>
+                      <p>
+                        Change-risk findings are still available independently
+                        of dependency analysis.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="dependency-impact-grid">
+                        <div className="risk-summary-card">
+                          <span>Direct dependents</span>
+                          <strong>
+                            {changeRisk.dependencyImpact.totalDirectDependents ?? 0}
+                          </strong>
+                        </div>
+                        <div className="risk-summary-card">
+                          <span>Transitive dependents</span>
+                          <strong>
+                            {changeRisk.dependencyImpact.totalTransitiveDependents ?? 0}
+                          </strong>
+                        </div>
+                        <div className="risk-summary-card">
+                          <span>Files with impact</span>
+                          <strong>
+                            {changeRisk.dependencyImpact.changedFilesWithImpact ?? 0}
+                          </strong>
+                        </div>
+                        <div className="risk-summary-card">
+                          <span>Analyzed changed files</span>
+                          <strong>
+                            {changeRisk.dependencyImpact.analyzedChangedFileCount ?? 0}
+                            {" / "}
+                            {changeRisk.dependencyImpact.changedSourceFileCount ?? 0}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="dependency-impact-meta">
+                        <span>
+                          Analysis reference:{" "}
+                          <strong>{changeRisk.dependencyImpact.analyzedRef}</strong>
+                        </span>
+                        <span
+                          className={
+                            changeRisk.dependencyImpact.changedFileCoverageComplete
+                              ? "dependency-coverage-complete"
+                              : "dependency-coverage-incomplete"
+                          }
+                        >
+                          {changeRisk.dependencyImpact.changedFileCoverageComplete
+                            ? "Changed-file coverage complete"
+                            : "Changed-file coverage incomplete"}
+                        </span>
+                      </div>
+
+                      {changeRisk.dependencyImpact.truncated === true && (
+                        <p className="dependency-impact-warning">
+                          The repository tree was truncated. Some source files
+                          may not have been discovered, so impact coverage is
+                          incomplete.
+                        </p>
+                      )}
+
+                      {(changeRisk.dependencyImpact.files ?? []).length === 0 ? (
+                        <div className="empty-panel">
+                          <h3>No changed source files matched the dependency graph</h3>
+                          <p>
+                            No dependency relationships were available for the
+                            changed files in this comparison.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="dependency-impact-list">
+                          {(changeRisk.dependencyImpact.files ?? []).map(
+                            (file, index) => (
+                              <article
+                                className="dependency-impact-card"
+                                key={`${file.file}:${index}`}
+                              >
+                                <div className="dependency-impact-file-heading">
+                                  <code>{file.file}</code>
+                                  <span>{file.impactCount} dependents</span>
+                                </div>
+
+                                {file.baseFile && (
+                                  <p className="dependency-base-file">
+                                    Previous path: <code>{file.baseFile}</code>
+                                  </p>
+                                )}
+
+                                <div className="dependency-dependent-group">
+                                  <strong>
+                                    Direct dependents ({file.directDependents.length})
+                                  </strong>
+                                  {file.directDependents.length === 0 ? (
+                                    <p>None detected.</p>
+                                  ) : (
+                                    <ul>
+                                      {file.directDependents.map((dependent) => (
+                                        <li key={dependent}>
+                                          <code>{dependent}</code>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+
+                                <div className="dependency-dependent-group">
+                                  <strong>
+                                    Transitive dependents (
+                                    {file.transitiveDependents.length})
+                                  </strong>
+                                  {file.transitiveDependents.length === 0 ? (
+                                    <p>None detected.</p>
+                                  ) : (
+                                    <ul>
+                                      {file.transitiveDependents.map((dependent) => (
+                                        <li key={dependent}>
+                                          <code>{dependent}</code>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              </article>
+                            ),
+                          )}
+                        </div>
+                      )}
+
+                      <div className="dependency-impact-meta">
+                        <span>
+                          Repository files:{" "}
+                          {changeRisk.dependencyImpact.analyzedFileCount ?? "—"}
+                          {" analyzed"}
+                        </span>
+                        <span>
+                          Skipped:{" "}
+                          {changeRisk.dependencyImpact.skippedFileCount ?? "—"}
+                        </span>
+                        <span>
+                          Discovered source files:{" "}
+                          {changeRisk.dependencyImpact.sourceFileCount ?? "—"}
+                        </span>
+                      </div>
+
+                      {changeRisk.dependencyImpact.note && (
+                        <p className="dependency-impact-note">
+                          {changeRisk.dependencyImpact.note}
+                        </p>
+                      )}
+                    </>
                   )}
                 </div>
 

@@ -1394,6 +1394,116 @@ textarea:focus-visible {
   margin: 18px 0 0;
 }
 
+.dependency-impact-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.dependency-impact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0;
+  color: #aab0c1;
+  font-size: 11px;
+}
+
+.dependency-impact-meta strong {
+  color: var(--text);
+}
+
+.dependency-coverage-complete {
+  color: #86d6ad;
+}
+
+.dependency-coverage-incomplete,
+.dependency-impact-warning {
+  color: #f0bd75;
+}
+
+.dependency-impact-warning {
+  padding: 12px;
+  border: 1px solid rgba(240, 189, 117, 0.25);
+  border-radius: 8px;
+  background: rgba(240, 189, 117, 0.06);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dependency-impact-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.dependency-impact-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(8, 10, 15, 0.65);
+}
+
+.dependency-impact-file-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dependency-impact-file-heading code,
+.dependency-dependent-group code,
+.dependency-base-file code {
+  color: #d8ccff;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.dependency-impact-file-heading span {
+  color: #aab0c1;
+  font-size: 11px;
+}
+
+.dependency-base-file,
+.dependency-dependent-group p,
+.dependency-impact-note {
+  color: #9298a9;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.dependency-dependent-group {
+  margin-top: 14px;
+}
+
+.dependency-dependent-group strong {
+  display: block;
+  margin-bottom: 7px;
+  color: #c8b8ff;
+  font-size: 11px;
+}
+
+.dependency-dependent-group ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+  margin: 0;
+}
+
+.dependency-dependent-group li {
+  color: #aab0c1;
+}
+
+.dependency-impact-note {
+  margin-top: 14px;
+}
+
 @media (max-width: 720px) {
   .risk-analysis-section {
     padding: 18px;
@@ -1404,8 +1514,14 @@ textarea:focus-visible {
     flex-direction: column;
   }
 
-  .risk-summary-grid {
+  .risk-summary-grid,
+  .dependency-impact-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dependency-impact-file-heading {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 
