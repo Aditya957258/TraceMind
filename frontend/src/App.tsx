@@ -2802,7 +2802,13 @@ function App() {
                 <div className="eyebrow">YOUR CODEBASES</div>
                 <h2>
                   Repositories{" "}
-                  <span className="heading-count">{projects.length}</span>
+                  <span className="heading-count">
+                    {loading
+                      ? "…"
+                      : error && projects.length === 0
+                        ? "—"
+                        : projects.length}
+                  </span>
                 </h2>
                 <p>All your tracked projects, in one workspace.</p>
               </div>
@@ -2844,7 +2850,7 @@ function App() {
               <div className="empty-panel">
                 Loading your repositories…
               </div>
-            ) : projects.length === 0 ? (
+            ) : error && projects.length === 0 ? null : projects.length === 0 ? (
               <div className="empty-panel">
                 <div className="empty-symbol">⑂</div>
                 <h3>Your workspace starts here</h3>
