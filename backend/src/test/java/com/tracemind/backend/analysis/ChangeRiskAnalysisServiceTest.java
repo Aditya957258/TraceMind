@@ -15,6 +15,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -103,6 +104,52 @@ class ChangeRiskAnalysisServiceTest {
             Map<String, Object> result) {
 
         return (Map<String, Object>) result.get("dependencyImpact");
+    }
+
+    @Test
+    void sendsConfiguredGithubTokenWithCommitComparisonRequest() {
+        RestClient.Builder builder = RestClient.builder();
+
+        MockRestServiceServer server =
+                MockRestServiceServer.bindTo(builder).build();
+
+        DependencyAnalysisService dependencyService =
+                new StubDependencyAnalysisService(Map.of(
+                        "analyzedRef", "main",
+                        "sourceFiles", List.of(),
+                        "analyzedFiles", List.of(),
+                        "impactAnalysis", Map.of(),
+                        "truncated", false
+                ));
+
+        ChangeRiskAnalysisService service =
+                new ChangeRiskAnalysisService(
+                        builder,
+                        new RiskScoringService(),
+                        dependencyService,
+                        "test-token"
+                );
+
+        server.expect(requestTo(
+                        "https://api.github.com/repos/acme/demo/compare/main...feature"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer test-token"))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "ahead",
+                          "files": []
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result =
+                service.analyze("acme", "demo", "main", "feature");
+
+        assertEquals(
+                "AVAILABLE",
+                getDependencyImpact(result).get("status")
+        );
+
+        server.verify();
     }
 
     @Test
@@ -558,6 +605,51 @@ class ChangeRiskAnalysisServiceTest {
     }
 
     @Test
+    void reportsIncompleteCoverageWhenRepositoryTreeIsTruncated() {
+
+        Map<String, Object> dependencyResponse = Map.of(
+                "analyzedRef", "main",
+                "sourceFiles", List.of(),
+                "analyzedFiles", List.of(),
+                "impactAnalysis", Map.of(),
+                "truncated", true
+        );
+
+        Fixture fixture = createFixture(dependencyResponse);
+
+        fixture.server().expect(requestTo(
+                        "https://api.github.com/repos/acme/demo/compare/main...feature"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "ahead",
+                          "files": [
+                            {
+                              "filename": "src/NotDiscovered.java",
+                              "status": "modified",
+                              "additions": 2,
+                              "deletions": 1,
+                              "changes": 3
+                            }
+                          ]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result =
+                fixture.service().analyze("acme", "demo", "main", "feature");
+
+        Map<String, Object> impact = getDependencyImpact(result);
+
+        assertEquals("AVAILABLE", impact.get("status"));
+        assertEquals(0, impact.get("changedSourceFileCount"));
+        assertEquals(0, impact.get("analyzedChangedFileCount"));
+        assertEquals(false, impact.get("changedFileCoverageComplete"));
+        assertEquals(true, impact.get("truncated"));
+
+        fixture.server().verify();
+    }
+
+    @Test
     void preservesRiskAnalysisWhenDependencyAnalysisFails() {
 
         Fixture fixture = createFixture(
@@ -729,6 +821,82 @@ class ChangeRiskAnalysisServiceTest {
         assertEquals(
                 "Dependency analysis returned an unexpected response.",
                 impact.get("reason"));
+
+        fixture.server().verify();
+    }
+
+
+    @Test
+    void usesPreviousFilenameForRenamedFileDependencyImpact() {
+        String oldPath = "src/Calculator.java";
+        String newPath = "src/new/Calculator.java";
+
+        Map<String, Object> dependencyResponse = Map.of(
+                "analyzedRef", "main",
+                "sourceFiles", List.of(oldPath),
+                "analyzedFiles", List.of(oldPath),
+                "impactAnalysis", Map.of(
+                        oldPath,
+                        Map.of(
+                                "directDependents",
+                                List.of("src/CalculatorService.java"),
+                                "transitiveDependents",
+                                List.of("src/ReportService.java")
+                        )
+                ),
+                "truncated", false
+        );
+
+        Fixture fixture = createFixture(dependencyResponse);
+
+        fixture.server().expect(requestTo(
+                        "https://api.github.com/repos/acme/demo/compare/main...feature"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "ahead",
+                          "files": [
+                            {
+                              "filename": "src/new/Calculator.java",
+                              "previous_filename": "src/Calculator.java",
+                              "status": "renamed",
+                              "additions": 0,
+                              "deletions": 0,
+                              "changes": 0
+                            }
+                          ]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result =
+                fixture.service().analyze("acme", "demo", "main", "feature");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> changedFiles =
+                (List<Map<String, Object>>) result.get("changedFiles");
+
+        assertEquals(newPath, changedFiles.get(0).get("file"));
+
+        Map<String, Object> impact = getDependencyImpact(result);
+        assertEquals("AVAILABLE", impact.get("status"));
+        assertEquals(1, impact.get("changedSourceFileCount"));
+        assertEquals(1, impact.get("analyzedChangedFileCount"));
+        assertEquals(true, impact.get("changedFileCoverageComplete"));
+        assertEquals(1, impact.get("changedFilesWithImpact"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> impactedFiles =
+                (List<Map<String, Object>>) impact.get("files");
+
+        assertEquals(1, impactedFiles.size());
+        assertEquals(newPath, impactedFiles.get(0).get("file"));
+        assertEquals(oldPath, impactedFiles.get(0).get("baseFile"));
+        assertEquals(
+                List.of("src/CalculatorService.java"),
+                impactedFiles.get(0).get("directDependents"));
+        assertEquals(
+                List.of("src/ReportService.java"),
+                impactedFiles.get(0).get("transitiveDependents"));
 
         fixture.server().verify();
     }

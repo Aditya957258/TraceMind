@@ -40,7 +40,8 @@ public class ChangeRiskAnalysisService {
         this(
                 RestClient.builder(),
                 new RiskScoringService(),
-                new DependencyAnalysisService()
+                new DependencyAnalysisService(),
+                System.getenv("GITHUB_TOKEN")
         );
     }
 
@@ -51,7 +52,8 @@ public class ChangeRiskAnalysisService {
         this(
                 RestClient.builder(),
                 riskScoringService,
-                dependencyAnalysisService
+                dependencyAnalysisService,
+                System.getenv("GITHUB_TOKEN")
         );
     }
 
@@ -70,15 +72,38 @@ public class ChangeRiskAnalysisService {
             RestClient.Builder builder,
             RiskScoringService riskScoringService,
             DependencyAnalysisService dependencyAnalysisService) {
+        this(
+                builder,
+                riskScoringService,
+                dependencyAnalysisService,
+                System.getenv("GITHUB_TOKEN")
+        );
+    }
+
+    // Token overload allows the GitHub authentication header to be tested
+    // without exposing or depending on the real environment token.
+    ChangeRiskAnalysisService(
+            RestClient.Builder builder,
+            RiskScoringService riskScoringService,
+            DependencyAnalysisService dependencyAnalysisService,
+            String githubToken) {
 
         this.riskScoringService = riskScoringService;
         this.dependencyAnalysisService = dependencyAnalysisService;
 
-        this.github = builder
+        RestClient.Builder configuredBuilder = builder
                 .baseUrl("https://api.github.com")
                 .defaultHeader("Accept", "application/vnd.github+json")
-                .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
-                .build();
+                .defaultHeader("X-GitHub-Api-Version", "2022-11-28");
+
+        if (githubToken != null && !githubToken.isBlank()) {
+            configuredBuilder.defaultHeader(
+                    "Authorization",
+                    "Bearer " + githubToken.trim()
+            );
+        }
+
+        this.github = configuredBuilder.build();
     }
 
     public Map<String, Object> analyze(
@@ -104,6 +129,7 @@ public class ChangeRiskAnalysisService {
             }
 
             List<Map<String, Object>> changedFiles = new ArrayList<>();
+            List<Map<String, Object>> dependencyChangedFiles = new ArrayList<>();
             List<Map<String, Object>> findings = new ArrayList<>();
 
             int totalAdditions = 0;
@@ -120,6 +146,13 @@ public class ChangeRiskAnalysisService {
                 int changes = number(file.get("changes"));
                 String status = String.valueOf(file.get("status"));
 
+                String dependencyPath = path;
+                if ("renamed".equalsIgnoreCase(status)
+                        && file.get("previous_filename") instanceof String previousPath
+                        && !previousPath.isBlank()) {
+                    dependencyPath = previousPath;
+                }
+
                 totalAdditions += additions;
                 totalDeletions += deletions;
 
@@ -132,6 +165,10 @@ public class ChangeRiskAnalysisService {
 
                 changedFiles.add(changed);
 
+                Map<String, Object> dependencyChanged = new LinkedHashMap<>(changed);
+                dependencyChanged.put("dependencyPath", dependencyPath);
+                dependencyChangedFiles.add(dependencyChanged);
+
                 classifyChange(path, status, changes, findings);
             }
 
@@ -141,7 +178,7 @@ public class ChangeRiskAnalysisService {
                             owner,
                             repo,
                             base,
-                            changedFiles
+                            dependencyChangedFiles
                     );
 
             Map<String, Object> result = new LinkedHashMap<>();
@@ -251,6 +288,9 @@ public class ChangeRiskAnalysisService {
                             stringList(dependencyResult.get("analyzedFiles"))
                     );
 
+            boolean treeTruncated =
+                    Boolean.TRUE.equals(dependencyResult.get("truncated"));
+
             Object rawImpact = dependencyResult.get("impactAnalysis");
 
             if (!(rawImpact instanceof Map<?, ?> impactAnalysis)) {
@@ -273,20 +313,24 @@ public class ChangeRiskAnalysisService {
             for (Map<String, Object> changedFile : changedFiles) {
 
                 String path = String.valueOf(changedFile.get("file"));
+                String dependencyPath = String.valueOf(
+                        changedFile.getOrDefault("dependencyPath", path)
+                );
 
-                // Unsupported files do not count toward source-analysis coverage.
-                if (!sourceFiles.contains(path)) {
+                // Dependency analysis runs against the base branch, so renamed
+                // files must be matched using their previous path.
+                if (!sourceFiles.contains(dependencyPath)) {
                     continue;
                 }
 
                 changedSourceFileCount++;
 
                 // A discovered source file may have been skipped by analysis limits.
-                if (!analyzedFiles.contains(path)) {
+                if (!analyzedFiles.contains(dependencyPath)) {
                     continue;
                 }
 
-                Object rawFileImpact = impactAnalysis.get(path);
+                Object rawFileImpact = impactAnalysis.get(dependencyPath);
 
                 if (!(rawFileImpact instanceof Map<?, ?> fileImpact)) {
                     result.put(
@@ -318,6 +362,9 @@ public class ChangeRiskAnalysisService {
                 Map<String, Object> fileResult = new LinkedHashMap<>();
 
                 fileResult.put("file", path);
+                if (!path.equals(dependencyPath)) {
+                    fileResult.put("baseFile", dependencyPath);
+                }
                 fileResult.put("directDependents", directDependents);
                 fileResult.put(
                         "transitiveDependents",
@@ -336,7 +383,8 @@ public class ChangeRiskAnalysisService {
             );
             result.put(
                     "changedFileCoverageComplete",
-                    changedSourceFileCount == analyzedChangedFileCount
+                    !treeTruncated
+                            && changedSourceFileCount == analyzedChangedFileCount
             );
             result.put("changedFilesWithImpact", changedFilesWithImpact);
 
