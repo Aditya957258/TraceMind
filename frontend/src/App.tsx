@@ -2821,7 +2821,7 @@ function App() {
                   void loadProjects();
                   void checkHealth();
                 }}
-                disabled={loading}
+                disabled={loading || deletingId !== null}
               >
                 <span className={loading ? "refreshing" : ""}>↻</span>
                 {loading ? "Refreshing" : "Refresh"}
