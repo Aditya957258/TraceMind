@@ -1,14 +1,15 @@
 package com.tracemind.backend.project;
 
 import java.util.List;
+import java.util.Optional;
 
+import com.tracemind.backend.analysis.GitHubAnalysisService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import org.springframework.web.context.support.GenericWebApplicationContext;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -25,18 +26,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ProjectControllerTest {
 
     private ProjectRepository projectRepository;
+    private GitHubAnalysisService githubAnalysisService;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         projectRepository = mock(ProjectRepository.class);
+        githubAnalysisService = mock(GitHubAnalysisService.class);
 
         LocalValidatorFactoryBean validator =
                 new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
 
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new ProjectController(projectRepository))
+                .standaloneSetup(new ProjectController(projectRepository, githubAnalysisService))
                 .setValidator(validator)
                 .build();
     }
@@ -183,6 +186,184 @@ class ProjectControllerTest {
                   "repositoryUrl": "https://github.com/Aditya957258/TraceMind"
                 }
                 """.formatted(longDescription));
+    }
+
+    @Test
+    void getConnectionStatusReturnsAccessibleForReachableRepository()
+            throws Exception {
+        Project project = new Project(
+                "TraceMind",
+                "Repository analysis platform",
+                "https://github.com/Aditya957258/TraceMind"
+        );
+
+        when(projectRepository.findById(1L))
+                .thenReturn(Optional.of(project));
+        when(githubAnalysisService.verifyRepository(
+                "Aditya957258", "TraceMind"))
+                .thenReturn("ACCESSIBLE");
+
+        mockMvc.perform(get("/api/v1/projects/1/connection-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCESSIBLE"));
+
+        verify(githubAnalysisService).verifyRepository(
+                "Aditya957258", "TraceMind");
+    }
+
+    @Test
+    void getConnectionStatusReturnsUnavailableForMissingGitHubRepository()
+            throws Exception {
+        Project project = new Project(
+                "TraceMind",
+                null,
+                "https://github.com/Aditya957258/TraceMind"
+        );
+
+        when(projectRepository.findById(1L))
+                .thenReturn(Optional.of(project));
+        when(githubAnalysisService.verifyRepository(
+                "Aditya957258", "TraceMind"))
+                .thenReturn("UNAVAILABLE");
+
+        mockMvc.perform(get("/api/v1/projects/1/connection-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNAVAILABLE"));
+    }
+
+    @Test
+    void getConnectionStatusReturnsUnknownForNullRepositoryUrl()
+            throws Exception {
+        Project project = new Project(
+                "TraceMind",
+                null,
+                null
+        );
+
+        when(projectRepository.findById(4L))
+                .thenReturn(Optional.of(project));
+
+        mockMvc.perform(get("/api/v1/projects/4/connection-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNKNOWN"));
+
+        verify(githubAnalysisService, never())
+                .verifyRepository(any(), any());
+    }
+
+    @Test
+    void getConnectionStatusReturnsUnknownForMalformedSavedUrl()
+            throws Exception {
+        Project project = new Project(
+                "TraceMind",
+                null,
+                "not-a-valid-github-url"
+        );
+
+        when(projectRepository.findById(1L))
+                .thenReturn(Optional.of(project));
+
+        mockMvc.perform(get("/api/v1/projects/1/connection-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNKNOWN"));
+
+        verify(githubAnalysisService, never())
+                .verifyRepository(any(), any());
+    }
+
+    @Test
+    void getConnectionStatusAcceptsGitRepositorySuffix()
+            throws Exception {
+        Project project = new Project(
+                "TraceMind",
+                null,
+                "https://github.com/Aditya957258/TraceMind.git"
+        );
+
+        when(projectRepository.findById(2L))
+                .thenReturn(Optional.of(project));
+        when(githubAnalysisService.verifyRepository(
+                "Aditya957258", "TraceMind"))
+                .thenReturn("ACCESSIBLE");
+
+        mockMvc.perform(get("/api/v1/projects/2/connection-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCESSIBLE"));
+
+        verify(githubAnalysisService).verifyRepository(
+                "Aditya957258", "TraceMind");
+    }
+
+    @Test
+    void getConnectionStatusRejectsUnexpectedHostAndExtraPath()
+            throws Exception {
+        List<String> invalidUrls = List.of(
+                "https://example.com/Aditya957258/TraceMind",
+                "https://github.com/Aditya957258/TraceMind/tree/main",
+                "https://github.com:8443/Aditya957258/TraceMind",
+                "https://user@github.com/Aditya957258/TraceMind",
+                "https://github.com/Aditya957258/TraceMind?tab=readme",
+                "https://github.com/Aditya957258/TraceMind#readme",
+                "https://github.com/Aditya957258/.",
+                "https://github.com/Aditya957258/..",
+                "https://github.com/Aditya957258/TraceMind%2Ftree"
+        );
+
+        for (int index = 0; index < invalidUrls.size(); index++) {
+            Project project = new Project(
+                    "Invalid Repository",
+                    null,
+                    invalidUrls.get(index)
+            );
+
+            when(projectRepository.findById((long) index + 10))
+                    .thenReturn(Optional.of(project));
+
+            mockMvc.perform(get(
+                            "/api/v1/projects/{id}/connection-status",
+                            index + 10))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("UNKNOWN"));
+        }
+
+        verify(githubAnalysisService, never())
+                .verifyRepository(any(), any());
+    }
+
+    @Test
+    void getConnectionStatusPreservesUnknownGitHubResult()
+            throws Exception {
+        Project project = new Project(
+                "TraceMind",
+                null,
+                "https://github.com/Aditya957258/TraceMind"
+        );
+
+        when(projectRepository.findById(3L))
+                .thenReturn(Optional.of(project));
+        when(githubAnalysisService.verifyRepository(
+                "Aditya957258", "TraceMind"))
+                .thenReturn("UNKNOWN");
+
+        mockMvc.perform(get("/api/v1/projects/3/connection-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNKNOWN"));
+
+        verify(githubAnalysisService).verifyRepository(
+                "Aditya957258", "TraceMind");
+    }
+
+    @Test
+    void getConnectionStatusReturnsNotFoundForMissingProject()
+            throws Exception {
+        when(projectRepository.findById(999L))
+                .thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/v1/projects/999/connection-status"))
+                .andExpect(status().isNotFound());
+
+        verify(githubAnalysisService, never())
+                .verifyRepository(any(), any());
     }
 
     @Test

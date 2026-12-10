@@ -7,6 +7,7 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -15,16 +16,52 @@ public class GitHubAnalysisService {
 
     private final RestClient restClient;
 
-        public GitHubAnalysisService() {
-               this(RestClient.builder());
+    public GitHubAnalysisService() {
+        this(RestClient.builder(), System.getenv("GITHUB_TOKEN"));
     }
 
     GitHubAnalysisService(RestClient.Builder builder) {
-        this.restClient = builder
+        this(builder, System.getenv("GITHUB_TOKEN"));
+    }
+
+    GitHubAnalysisService(
+            RestClient.Builder builder,
+            String githubToken) {
+
+        RestClient.Builder configuredBuilder = builder
                 .baseUrl("https://api.github.com")
                 .defaultHeader("Accept", "application/vnd.github+json")
-                .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
-                .build();
+                .defaultHeader("X-GitHub-Api-Version", "2022-11-28");
+
+        if (githubToken != null && !githubToken.isBlank()) {
+            configuredBuilder.defaultHeader(
+                    "Authorization",
+                    "Bearer " + githubToken.trim()
+            );
+        }
+
+        this.restClient = configuredBuilder.build();
+    }
+
+    public String verifyRepository(String owner, String repo) {
+        try {
+            Map<?, ?> metadata = restClient.get()
+                    .uri("/repos/{owner}/{repo}", owner, repo)
+                    .retrieve()
+                    .body(Map.class);
+
+            return metadata == null ? "UNKNOWN" : "ACCESSIBLE";
+
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                return "UNAVAILABLE";
+            }
+
+            return "UNKNOWN";
+
+        } catch (RestClientException ex) {
+            return "UNKNOWN";
+        }
     }
 
 

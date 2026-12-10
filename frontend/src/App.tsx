@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useState,
+  useRef,
   type FormEvent,
 } from "react";
 import "./App.css";
@@ -23,6 +24,15 @@ type Project = {
   repositoryUrl: string;
   createdAt: string;
 };
+
+type RepositoryConnectionStatus =
+  | "ACCESSIBLE"
+  | "UNAVAILABLE"
+  | "UNKNOWN";
+
+type RepositoryVerificationState =
+  | RepositoryConnectionStatus
+  | "CHECKING";
 
 type RepositoryAnalysis = {
   name: string;
@@ -752,6 +762,10 @@ function App() {
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [healthError, setHealthError] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
+  const [connectionStatuses, setConnectionStatuses] = useState<
+    Record<number, RepositoryVerificationState>
+  >({});
+  const verifyingProjectIds = useRef<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -865,6 +879,48 @@ function App() {
       setLoading(false);
     }
   }, []);
+
+  const verifyRepositoryConnection = useCallback(
+    async (projectId: number) => {
+      if (verifyingProjectIds.current.has(projectId)) {
+        return;
+      }
+
+      verifyingProjectIds.current.add(projectId);
+      setConnectionStatuses((current) => ({
+        ...current,
+        [projectId]: "CHECKING",
+      }));
+
+      try {
+        const data = await apiRequest(
+          `/projects/${encodeURIComponent(String(projectId))}/connection-status`,
+        );
+
+        if (
+          !isRecord(data) ||
+          !["ACCESSIBLE", "UNAVAILABLE", "UNKNOWN"].includes(
+            String(data.status),
+          )
+        ) {
+          throw new Error("The server returned an invalid connection status.");
+        }
+
+        setConnectionStatuses((current) => ({
+          ...current,
+          [projectId]: data.status as RepositoryConnectionStatus,
+        }));
+      } catch {
+        setConnectionStatuses((current) => ({
+          ...current,
+          [projectId]: "UNKNOWN",
+        }));
+      } finally {
+        verifyingProjectIds.current.delete(projectId);
+      }
+    },
+    [],
+  );
 
   const checkHealth = useCallback(async () => {
     try {
@@ -1322,6 +1378,12 @@ function App() {
       setProjects((current) =>
         current.filter((item) => item.id !== project.id),
       );
+
+      setConnectionStatuses((current) => {
+        const next = { ...current };
+        delete next[project.id];
+        return next;
+      });
 
       setDeleteSuccess(
         `"${project.name}" was deleted successfully.`,
@@ -2875,9 +2937,33 @@ function App() {
                   >
                     <div className="repository-card-header">
                       <div className="repository-symbol">{"</>"}</div>
-                      <span className="repository-status">
-                        <span className="status-dot is-online" />
-                        CONNECTED
+                      <span
+                        className={`repository-status ${
+                          connectionStatuses[project.id] === "ACCESSIBLE"
+                            ? "is-accessible"
+                            : connectionStatuses[project.id] === "UNAVAILABLE"
+                              ? "is-unavailable"
+                              : ""
+                        }`}
+                        title={
+                          connectionStatuses[project.id] === "UNAVAILABLE"
+                            ? "The repository may not exist, or the backend's GitHub credentials may not have access to it."
+                            : undefined
+                        }
+                        aria-live="polite"
+                      >
+                        <span
+                          className={`status-dot ${
+                            connectionStatuses[project.id] === "ACCESSIBLE"
+                              ? "is-online"
+                              : connectionStatuses[project.id] === "UNAVAILABLE"
+                                ? "is-offline"
+                                : ""
+                          }`}
+                        />
+                        {connectionStatuses[project.id] === "UNAVAILABLE"
+                          ? "ACCESS UNAVAILABLE"
+                          : connectionStatuses[project.id] ?? "NOT VERIFIED"}
                       </span>
                       <span className="repository-menu">···</span>
                     </div>
@@ -2894,26 +2980,46 @@ function App() {
                       <span>{getDateLabel(project.createdAt)}</span>
                     </div>
 
-                    <a
-                      className="repository-link"
-                      href={project.repositoryUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      View on GitHub <span>↗</span>
-                    </a>
+                    <div className="repository-actions">
+                      <a
+                        className="repository-link"
+                        href={project.repositoryUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        View on GitHub <span>↗</span>
+                      </a>
 
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => void handleDeleteProject(project)}
-                      disabled={loading || submitting || deletingId !== null}
-                      aria-label={`Delete ${project.name}`}
-                    >
-                      {deletingId === project.id
-                        ? "Deleting…"
-                        : "Delete repository"}
-                    </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() =>
+                          void verifyRepositoryConnection(project.id)
+                        }
+                        disabled={
+                          connectionStatuses[project.id] === "CHECKING" ||
+                          loading ||
+                          submitting ||
+                          deletingId !== null
+                        }
+                      >
+                        {connectionStatuses[project.id] === "CHECKING"
+                          ? "Checking…"
+                          : "Verify access"}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => void handleDeleteProject(project)}
+                        disabled={loading || submitting || deletingId !== null}
+                        aria-label={`Delete ${project.name}`}
+                      >
+                        {deletingId === project.id
+                          ? "Deleting…"
+                          : "Delete repository"}
+                      </button>
+                    </div>
                   </article>
                 ))}
               </div>

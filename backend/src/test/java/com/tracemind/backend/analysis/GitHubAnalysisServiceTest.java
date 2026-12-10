@@ -1,6 +1,7 @@
 
 package com.tracemind.backend.analysis;
 
+import java.io.IOException;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -24,11 +26,18 @@ class GitHubAnalysisServiceTest {
             MockRestServiceServer server) {}
 
     private Fixture createFixture() {
+        return createFixture(null);
+    }
+
+    private Fixture createFixture(String githubToken) {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server =
                 MockRestServiceServer.bindTo(builder).build();
 
-        return new Fixture(new GitHubAnalysisService(builder), server);
+        return new Fixture(
+                new GitHubAnalysisService(builder, githubToken),
+                server
+        );
     }
 
     private void expectResponse(
@@ -137,4 +146,101 @@ class GitHubAnalysisServiceTest {
             fixture.server().verify();
         });
     }
+
+    @Test
+    void verifiesAccessibleRepository() {
+        Fixture fixture = createFixture();
+        expectResponse(fixture.server(), "/repos/acme/demo",
+                "{\"name\":\"demo\"}");
+
+        assertEquals("ACCESSIBLE",
+                fixture.service().verifyRepository("acme", "demo"));
+        fixture.server().verify();
+    }
+
+    @Test
+    void marksMissingRepositoryUnavailable() {
+        Fixture fixture = createFixture();
+        fixture.server()
+                .expect(requestTo("https://api.github.com/repos/acme/demo"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertEquals("UNAVAILABLE",
+                fixture.service().verifyRepository("acme", "demo"));
+        fixture.server().verify();
+    }
+
+    @Test
+    void treatsForbiddenAndRateLimitedResponsesAsUnknown() {
+        for (HttpStatus status : new HttpStatus[] {
+                HttpStatus.FORBIDDEN, HttpStatus.TOO_MANY_REQUESTS
+        }) {
+            Fixture fixture = createFixture();
+            fixture.server()
+                    .expect(requestTo("https://api.github.com/repos/acme/demo"))
+                    .andExpect(method(HttpMethod.GET))
+                    .andRespond(withStatus(status));
+
+            assertEquals("UNKNOWN",
+                    fixture.service().verifyRepository("acme", "demo"));
+            fixture.server().verify();
+        }
+    }
+
+    @Test
+    void treatsInternalServerErrorAsUnknown() {
+        Fixture fixture = createFixture();
+        fixture.server()
+                .expect(requestTo("https://api.github.com/repos/acme/demo"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+
+        assertEquals("UNKNOWN",
+                fixture.service().verifyRepository("acme", "demo"));
+        fixture.server().verify();
+    }
+
+    @Test
+    void treatsNetworkFailureAsUnknown() {
+        Fixture fixture = createFixture();
+        fixture.server()
+                .expect(requestTo("https://api.github.com/repos/acme/demo"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(request -> {
+                    throw new IOException("Simulated network failure");
+                });
+
+        assertEquals("UNKNOWN",
+                fixture.service().verifyRepository("acme", "demo"));
+        fixture.server().verify();
+    }
+
+    @Test
+    void sendsConfiguredGitHubTokenDuringVerification() {
+        Fixture fixture = createFixture("test-token");
+        fixture.server()
+                .expect(requestTo("https://api.github.com/repos/acme/demo"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer test-token"))
+                .andRespond(withSuccess(
+                        "{\"name\":\"demo\"}",
+                        MediaType.APPLICATION_JSON
+                ));
+
+        assertEquals("ACCESSIBLE",
+                fixture.service().verifyRepository("acme", "demo"));
+        fixture.server().verify();
+    }
+
+    @Test
+    void treatsEmptyRepositoryResponseAsUnknown() {
+        Fixture fixture = createFixture();
+        expectResponse(fixture.server(), "/repos/acme/demo", "null");
+
+        assertEquals("UNKNOWN",
+                fixture.service().verifyRepository("acme", "demo"));
+        fixture.server().verify();
+    }
+
 }
