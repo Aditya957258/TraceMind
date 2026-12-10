@@ -1200,6 +1200,11 @@ function App() {
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault();
+
+    if (submitting || loading || deletingId !== null) {
+      return;
+    }
+
     setMessage("");
 
     const trimmedName = name.trim();
@@ -1292,7 +1297,7 @@ function App() {
   }
 
   async function handleDeleteProject(project: Project) {
-    if (deletingId !== null) {
+    if (submitting || loading || deletingId !== null) {
       return;
     }
 
@@ -2821,7 +2826,7 @@ function App() {
                   void loadProjects();
                   void checkHealth();
                 }}
-                disabled={loading || deletingId !== null}
+                disabled={loading || submitting || deletingId !== null}
               >
                 <span className={loading ? "refreshing" : ""}>↻</span>
                 {loading ? "Refreshing" : "Refresh"}
@@ -2902,7 +2907,7 @@ function App() {
                       type="button"
                       className="secondary-button"
                       onClick={() => void handleDeleteProject(project)}
-                      disabled={deletingId !== null}
+                      disabled={loading || submitting || deletingId !== null}
                       aria-label={`Delete ${project.name}`}
                     >
                       {deletingId === project.id
@@ -2994,7 +2999,7 @@ function App() {
               <button
                 className="primary-button form-submit"
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || loading || deletingId !== null}
               >
                 {submitting ? "Saving repository…" : "Add to workspace"}
                 {!submitting && <span>→</span>}
