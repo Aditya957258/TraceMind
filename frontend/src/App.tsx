@@ -5,6 +5,7 @@ import {
   useRef,
   type FormEvent,
 } from "react";
+import DependencyGraph from "./DependencyGraph";
 import "./App.css";
 
 const API_BASE =
@@ -2326,6 +2327,16 @@ function App() {
                       </option>
                     ))}
                   </select>
+
+                  {selectedImpactFile && (
+                    <DependencyGraph
+                      key={selectedImpactFile}
+                      files={dependencyAnalysis.analyzedFiles}
+                      dependencies={dependencyAnalysis.dependencies}
+                      changedFile={selectedImpactFile}
+                      impactedFiles={impactedFiles}
+                    />
+                  )}
 
                   {dependencyAnalysis.analyzedFiles.length === 0 ? (
                     <p>
