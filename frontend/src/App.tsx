@@ -657,32 +657,69 @@ async function apiRequest(
   path: string,
   init?: RequestInit,
 ): Promise<unknown> {
-  let response: Response;
+  const controller = new AbortController();
+  const timeoutMs = 30_000;
+  let timedOut = false;
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const callerSignal = init?.signal;
+  const abortFromCaller = () => controller.abort();
+
+  if (callerSignal?.aborted) {
+    controller.abort();
+  } else {
+    callerSignal?.addEventListener("abort", abortFromCaller, {
+      once: true,
+    });
+  }
 
   try {
-    response = await fetch(`${API_BASE}${path}`, {
-      ...init,
-      headers: {
-        Accept: "application/json",
-        ...(init?.body
-          ? { "Content-Type": "application/json" }
-          : {}),
-        ...init?.headers,
-      },
-    });
-  } catch {
-    throw new Error(
-      "Could not reach the TraceMind API. Check your internet connection, backend availability, and CORS configuration.",
-    );
+    let response: Response;
+    let data: unknown;
+
+    try {
+      response = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        signal: controller.signal,
+        headers: {
+          Accept: "application/json",
+          ...(init?.body
+            ? { "Content-Type": "application/json" }
+            : {}),
+          ...init?.headers,
+        },
+      });
+
+      data = await readResponse(response);
+    } catch {
+      if (timedOut) {
+        throw new Error(
+          "The request timed out after 30 seconds. The backend may be starting up. Please try again.",
+        );
+      }
+
+      if (callerSignal?.aborted) {
+        throw new Error("The request was cancelled.");
+      }
+
+      throw new Error(
+        "Could not reach the TraceMind API. Check your internet connection, backend availability, and CORS configuration.",
+      );
+    }
+
+    if (!response.ok) {
+      throw new Error(getErrorMessage(data, response.status));
+    }
+
+    return data;
+  } finally {
+    clearTimeout(timeoutId);
+    callerSignal?.removeEventListener("abort", abortFromCaller);
   }
-
-  const data = await readResponse(response);
-
-  if (!response.ok) {
-    throw new Error(getErrorMessage(data, response.status));
-  }
-
-  return data;
 }
 
 function formatBytes(bytes: number): string {
@@ -1011,6 +1048,8 @@ function App() {
       return;
     }
 
+    setDependencyAnalysis(null);
+    setSelectedImpactFile("");
     setDependencyLoading(true);
 
     try {
@@ -1063,6 +1102,7 @@ function App() {
       return;
     }
 
+    setAnalysis(null);
     setAnalyzing(true);
 
     try {
@@ -1113,6 +1153,7 @@ function App() {
       return;
     }
 
+    setRiskAnalysis(null);
     setRiskAnalysisLoading(true);
 
     try {
@@ -1226,6 +1267,7 @@ function App() {
       return;
     }
 
+    setStructure(null);
     setAnalyzingStructure(true);
 
     try {
@@ -1824,6 +1866,12 @@ function App() {
                 type="url"
                 inputMode="url"
                 value={analysisUrl}
+                disabled={
+                  analyzing ||
+                  dependencyLoading ||
+                  riskAnalysisLoading ||
+                  changeRiskLoading
+                }
                 onChange={(event) => {
                   setAnalysisUrl(event.target.value);
                   setAnalysisError("");

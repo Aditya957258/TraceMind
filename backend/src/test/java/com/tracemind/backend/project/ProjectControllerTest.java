@@ -122,9 +122,37 @@ class ProjectControllerTest {
         verify(projectRepository).existsByRepositoryUrlIgnoreCaseIn(
                 eq(List.of(
                         "https://github.com/Aditya957258/Stylentra-E-Commerce-Website",
-                        "https://github.com/Aditya957258/Stylentra-E-Commerce-Website/"
+                        "https://github.com/Aditya957258/Stylentra-E-Commerce-Website/",
+                        "https://github.com/Aditya957258/Stylentra-E-Commerce-Website.git",
+                        "https://github.com/Aditya957258/Stylentra-E-Commerce-Website.git/"
                 ))
         );
+        verify(projectRepository, never()).save(any(Project.class));
+    }
+
+    @Test
+    void createProjectRejectsDuplicateRepositoryUrlWithGitSuffix()
+            throws Exception {
+        when(projectRepository.existsByRepositoryUrlIgnoreCaseIn(
+                eq(List.of(
+                        "https://github.com/Aditya957258/TraceMind",
+                        "https://github.com/Aditya957258/TraceMind/",
+                        "https://github.com/Aditya957258/TraceMind.git",
+                        "https://github.com/Aditya957258/TraceMind.git/"
+                ))
+        )).thenReturn(true);
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "TraceMind Copy",
+                                  "description": "Duplicate repository with git suffix",
+                                  "repositoryUrl": "https://github.com/Aditya957258/TraceMind.git"
+                                }
+                                """))
+                .andExpect(status().isConflict());
+
         verify(projectRepository, never()).save(any(Project.class));
     }
 

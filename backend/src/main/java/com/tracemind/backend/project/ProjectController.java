@@ -111,10 +111,18 @@ public class ProjectController {
 
         String repositoryUrl = request.repositoryUrl()
                 .trim()
-                .replaceAll("/+$", "");
+                .replaceAll("/+$", "")
+                .replaceFirst("(?i)\\.git$", "");
+
+        List<String> equivalentRepositoryUrls = List.of(
+                repositoryUrl,
+                repositoryUrl + "/",
+                repositoryUrl + ".git",
+                repositoryUrl + ".git/"
+        );
 
         if (projectRepository.existsByRepositoryUrlIgnoreCaseIn(
-                List.of(repositoryUrl, repositoryUrl + "/"))) {
+                equivalentRepositoryUrls)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "A project with this GitHub repository already exists"

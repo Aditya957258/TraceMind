@@ -4,6 +4,7 @@ package com.tracemind.backend.analysis;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -255,6 +256,152 @@ class DependencyAnalysisServiceTest {
         assertTrue(dependencies.stream().anyMatch(dependency ->
                 "java.util.List".equals(dependency.get("import"))
                         && "external".equals(dependency.get("kind"))));
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void doesNotIndexJavaTypesDeclaredOnlyInsideComments() {
+        Fixture fixture = createFixture();
+
+        expectJson(fixture.server(), "/repos/acme/demo", """
+                {
+                  "full_name": "acme/demo",
+                  "default_branch": "main"
+                }
+                """);
+
+        expectJson(
+                fixture.server(),
+                "/repos/acme/demo/git/trees/main?recursive=1",
+                """
+                {
+                  "tree": [
+                    {"path": "src/main/java/com/acme/Fake.java", "type": "blob", "sha": "fake-sha", "size": 100},
+                    {"path": "src/main/java/com/acme/Consumer.java", "type": "blob", "sha": "consumer-sha", "size": 100}
+                  ]
+                }
+                """
+        );
+
+        expectJson(
+                fixture.server(),
+                "/repos/acme/demo/git/blobs/consumer-sha",
+                blobJson("""
+                        package com.acme;
+                        import com.acme.Phantom;
+                        public class Consumer {}
+                        """)
+        );
+
+        expectJson(
+                fixture.server(),
+                "/repos/acme/demo/git/blobs/fake-sha",
+                blobJson("""
+                        package com.acme;
+                        // public class Phantom {}
+                        public class RealType {}
+                        """)
+        );
+
+        Map<String, Object> result =
+                fixture.service().analyze("acme", "demo");
+
+        @SuppressWarnings("unchecked")
+        var dependencies =
+                (java.util.List<Map<String, Object>>) result.get("dependencies");
+
+        assertTrue(dependencies.stream().anyMatch(dependency ->
+                "com.acme.Phantom".equals(dependency.get("import"))
+                        && "external".equals(dependency.get("kind"))));
+
+        assertTrue(dependencies.stream().noneMatch(dependency ->
+                "com.acme.Phantom".equals(dependency.get("import"))
+                        && "internal".equals(dependency.get("kind"))));
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void doesNotIndexJavaTypesDeclaredInsideCommentsOrLiterals() {
+        Fixture fixture = createFixture();
+
+        expectJson(fixture.server(), "/repos/acme/demo", """
+                {
+                  "full_name": "acme/demo",
+                  "default_branch": "main"
+                }
+                """);
+
+        expectJson(
+                fixture.server(),
+                "/repos/acme/demo/git/trees/main?recursive=1",
+                """
+                {
+                  "tree": [
+                    {"path": "src/main/java/com/acme/Consumer.java", "type": "blob", "sha": "consumer-sha", "size": 100},
+                    {"path": "src/main/java/com/acme/Fake.java", "type": "blob", "sha": "fake-sha", "size": 100}
+                  ]
+                }
+                """
+        );
+
+        expectJson(
+                fixture.server(),
+                "/repos/acme/demo/git/blobs/consumer-sha",
+                blobJson("""
+                        package com.acme;
+                        import com.acme.BlockPhantom;
+                        import com.acme.StringPhantom;
+                        import com.acme.TextPhantom;
+                        import com.acme.RealType;
+                        public class Consumer {}
+                        """)
+        );
+
+        String fakeSource =
+                "package com.acme;\n"
+                + "/* public class BlockPhantom {} */\n"
+                + "public class RealType {}\n"
+                + "class Holder {\n"
+                + "    String declaration = \"public class StringPhantom {}\";\n"
+                + "    String example = \"\"\"\n"
+                + "        public class TextPhantom {}\n"
+                + "        \"\"\";\n"
+                + "}\n";
+
+        expectJson(
+                fixture.server(),
+                "/repos/acme/demo/git/blobs/fake-sha",
+                blobJson(fakeSource)
+        );
+
+        Map<String, Object> result =
+                fixture.service().analyze("acme", "demo");
+
+        @SuppressWarnings("unchecked")
+        var dependencies =
+                (List<Map<String, Object>>) result.get("dependencies");
+
+        assertTrue(dependencies.stream().anyMatch(dependency ->
+                "com.acme.RealType".equals(dependency.get("import"))
+                        && "internal".equals(dependency.get("kind"))),
+                "A genuine Java type declaration must still be indexed");
+
+        for (String phantom : List.of(
+                "com.acme.BlockPhantom",
+                "com.acme.StringPhantom",
+                "com.acme.TextPhantom")) {
+            assertTrue(dependencies.stream().anyMatch(dependency ->
+                    phantom.equals(dependency.get("import"))
+                            && "external".equals(dependency.get("kind"))),
+                    phantom + " should remain external");
+
+            assertTrue(dependencies.stream().noneMatch(dependency ->
+                    phantom.equals(dependency.get("import"))
+                            && "internal".equals(dependency.get("kind"))),
+                    phantom + " must not be indexed as an internal type");
+        }
 
         fixture.server().verify();
     }

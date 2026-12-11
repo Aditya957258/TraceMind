@@ -424,13 +424,115 @@ public class DependencyAnalysisService {
         return result;
     }
 
+    private String maskJavaNonCode(String source) {
+        char[] masked = source.toCharArray();
+
+        final int NORMAL = 0;
+        final int LINE_COMMENT = 1;
+        final int BLOCK_COMMENT = 2;
+        final int STRING = 3;
+        final int CHARACTER = 4;
+        final int TEXT_BLOCK = 5;
+
+        int state = NORMAL;
+        int index = 0;
+
+        while (index < masked.length) {
+            char current = masked[index];
+            char next = index + 1 < masked.length ? masked[index + 1] : '\0';
+
+            if (state == NORMAL) {
+                if (current == '/' && next == '/') {
+                    maskJavaRange(masked, index, 2);
+                    index += 2;
+                    state = LINE_COMMENT;
+                } else if (current == '/' && next == '*') {
+                    maskJavaRange(masked, index, 2);
+                    index += 2;
+                    state = BLOCK_COMMENT;
+                } else if (current == '"' && index + 2 < masked.length
+                        && masked[index + 1] == '"' && masked[index + 2] == '"') {
+                    maskJavaRange(masked, index, 3);
+                    index += 3;
+                    state = TEXT_BLOCK;
+                } else if (current == '"') {
+                    maskJavaRange(masked, index, 1);
+                    index++;
+                    state = STRING;
+                } else if (current == '\'') {
+                    maskJavaRange(masked, index, 1);
+                    index++;
+                    state = CHARACTER;
+                } else {
+                    index++;
+                }
+            } else if (state == LINE_COMMENT) {
+                if (current == '\n' || current == '\r') {
+                    state = NORMAL;
+                    index++;
+                } else {
+                    maskJavaRange(masked, index, 1);
+                    index++;
+                }
+            } else if (state == BLOCK_COMMENT) {
+                if (current == '*' && next == '/') {
+                    maskJavaRange(masked, index, 2);
+                    index += 2;
+                    state = NORMAL;
+                } else {
+                    maskJavaRange(masked, index, 1);
+                    index++;
+                }
+            } else if (state == STRING || state == CHARACTER) {
+                char delimiter = state == STRING ? '"' : '\'';
+
+                if (current == '\\') {
+                    maskJavaRange(masked, index, Math.min(2, masked.length - index));
+                    index += Math.min(2, masked.length - index);
+                } else if (current == delimiter) {
+                    maskJavaRange(masked, index, 1);
+                    index++;
+                    state = NORMAL;
+                } else {
+                    maskJavaRange(masked, index, 1);
+                    index++;
+                }
+            } else {
+                if (current == '\\') {
+                    maskJavaRange(masked, index, Math.min(2, masked.length - index));
+                    index += Math.min(2, masked.length - index);
+                } else if (current == '"' && index + 2 < masked.length
+                        && masked[index + 1] == '"' && masked[index + 2] == '"') {
+                    maskJavaRange(masked, index, 3);
+                    index += 3;
+                    state = NORMAL;
+                } else {
+                    maskJavaRange(masked, index, 1);
+                    index++;
+                }
+            }
+        }
+
+        return new String(masked);
+    }
+
+    private void maskJavaRange(char[] source, int start, int length) {
+        for (int offset = start; offset < start + length; offset++) {
+            if (source[offset] != '\n' && source[offset] != '\r') {
+                source[offset] = ' ';
+            }
+        }
+    }
+
     private void indexJavaTypes(
             String path,
             String source,
             Map<String, String> javaPackages,
             Map<String, String> javaTypes) {
 
-        Matcher packageMatcher = JAVA_PACKAGE_PATTERN.matcher(source);
+        String indexableSource = maskJavaNonCode(source);
+
+        Matcher packageMatcher = JAVA_PACKAGE_PATTERN.matcher(indexableSource);
 
         String packageName = packageMatcher.find()
                 ? packageMatcher.group(1)
@@ -438,7 +540,7 @@ public class DependencyAnalysisService {
 
         javaPackages.put(path, packageName);
 
-        Matcher typeMatcher = JAVA_TYPE_PATTERN.matcher(source);
+        Matcher typeMatcher = JAVA_TYPE_PATTERN.matcher(indexableSource);
 
         while (typeMatcher.find()) {
             String typeName = typeMatcher.group(1);

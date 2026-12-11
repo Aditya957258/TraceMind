@@ -1532,6 +1532,13 @@ textarea:focus-visible {
   margin-top: 14px;
 }
 
+@media (max-width: 960px) {
+  .risk-summary-grid,
+  .dependency-impact-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
   .risk-analysis-section {
     padding: 18px;
