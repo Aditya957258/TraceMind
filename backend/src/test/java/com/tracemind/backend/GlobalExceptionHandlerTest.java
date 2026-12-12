@@ -7,6 +7,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 
@@ -104,4 +105,43 @@ class GlobalExceptionHandlerTest {
 
         return exception;
     }
+
+    @Test
+    void returnsNotFoundWithDescriptiveErrorMessage() {
+        ResponseStatusException exception = new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Repository or comparison reference not found."
+        );
+
+        var response = handler.handleResponseStatusException(exception);
+
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(404, response.getBody().get("status"));
+        assertEquals("Not Found", response.getBody().get("error"));
+        assertEquals(
+                "Repository or comparison reference not found.",
+                response.getBody().get("message")
+        );
+    }
+
+    @Test
+    void returnsTooManyRequestsWithDescriptiveErrorMessage() {
+        ResponseStatusException exception = new ResponseStatusException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "GitHub API rate limit or access restriction reached."
+        );
+
+        var response = handler.handleResponseStatusException(exception);
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(429, response.getBody().get("status"));
+        assertEquals("Too Many Requests", response.getBody().get("error"));
+        assertEquals(
+                "GitHub API rate limit or access restriction reached.",
+                response.getBody().get("message")
+        );
+    }
+
 }
