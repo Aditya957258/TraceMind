@@ -39,7 +39,7 @@ public class RiskScoringService {
                         : "";
 
                 switch (severity) {
-                    case "HIGH" -> highCount++;
+                    case "CRITICAL", "HIGH" -> highCount++;
                     case "MEDIUM" -> mediumCount++;
                     case "LOW" -> lowCount++;
                     default -> {

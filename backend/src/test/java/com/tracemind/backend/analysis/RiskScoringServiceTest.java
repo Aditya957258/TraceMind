@@ -54,6 +54,18 @@ class RiskScoringServiceTest {
     }
 
     @Test
+    void countsCriticalFindingsAsHighSeverity() {
+        Map<String, Object> result =
+                service.calculate(List.of(finding("CRITICAL")));
+
+        assertEquals(10, result.get("riskScore"));
+        assertEquals(
+                Map.of("high", 1, "medium", 0, "low", 0),
+                result.get("severityCounts")
+        );
+    }
+
+    @Test
     void capsScoreAtOneHundred() {
         Map<String, Object> result = service.calculate(repeated("HIGH", 15));
 

@@ -908,6 +908,7 @@ textarea:focus-visible {
   line-height: 1.7;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .repository-divider {
@@ -1368,6 +1369,100 @@ textarea:focus-visible {
   border-color: rgba(248, 113, 113, 0.25);
   background: rgba(248, 113, 113, 0.09);
 }
+
+.severity-critical {
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.severity-info {
+  color: #a5c8ff;
+  border-color: rgba(96, 165, 250, 0.25);
+  background: rgba(96, 165, 250, 0.09);
+}
+
+.ai-analysis-summary {
+  margin: 16px 0 20px;
+  padding: 14px 16px;
+  border: 1px solid rgba(167, 139, 250, 0.2);
+  border-radius: 9px;
+  background: rgba(167, 139, 250, 0.045);
+}
+
+.ai-analysis-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ai-analysis-summary strong {
+  color: #e7ddff;
+  font-size: 12px;
+}
+
+.ai-analysis-summary p {
+  margin: 7px 0 0;
+  color: #a0a6b6;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.ai-analysis-status,
+.ai-finding-meta span {
+  display: inline-flex;
+  padding: 4px 7px;
+  border: 1px solid rgba(167, 139, 250, 0.2);
+  border-radius: 5px;
+  color: #c8b8ff;
+  background: rgba(167, 139, 250, 0.07);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.ai-status-failed {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.25);
+}
+
+.ai-status-disabled,
+.ai-status-no_patches {
+  color: #aab0c1;
+  border-color: var(--border);
+}
+
+.ai-finding-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.ai-finding-evidence {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid rgba(167, 139, 250, 0.16);
+  border-radius: 7px;
+  background: rgba(167, 139, 250, 0.035);
+}
+
+.ai-finding-evidence strong {
+  color: #c8b8ff;
+  font-size: 10px;
+}
+
+.ai-finding-evidence code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: #d6d0e8;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+
 
 .severity-medium {
   color: #fcd38d;

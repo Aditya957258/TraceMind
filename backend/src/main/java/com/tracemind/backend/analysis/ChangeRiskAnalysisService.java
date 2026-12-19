@@ -35,25 +35,32 @@ public class ChangeRiskAnalysisService {
     private final RestClient github;
     private final RiskScoringService riskScoringService;
     private final DependencyAnalysisService dependencyAnalysisService;
+    private final GitHubPatchPreparationService patchPreparationService;
+    private final AiChangeRiskAnalysisService aiChangeRiskAnalysisService;
 
     public ChangeRiskAnalysisService() {
         this(
                 RestClient.builder(),
                 new RiskScoringService(),
                 new DependencyAnalysisService(),
-                System.getenv("GITHUB_TOKEN")
+                System.getenv("GITHUB_TOKEN"),
+                new GitHubPatchPreparationService()
         );
     }
 
     @Autowired
     public ChangeRiskAnalysisService(
             RiskScoringService riskScoringService,
-            DependencyAnalysisService dependencyAnalysisService) {
+            DependencyAnalysisService dependencyAnalysisService,
+            GitHubPatchPreparationService patchPreparationService,
+            AiChangeRiskAnalysisService aiChangeRiskAnalysisService) {
         this(
                 RestClient.builder(),
                 riskScoringService,
                 dependencyAnalysisService,
-                System.getenv("GITHUB_TOKEN")
+                System.getenv("GITHUB_TOKEN"),
+                patchPreparationService,
+                aiChangeRiskAnalysisService
         );
     }
 
@@ -87,9 +94,43 @@ public class ChangeRiskAnalysisService {
             RiskScoringService riskScoringService,
             DependencyAnalysisService dependencyAnalysisService,
             String githubToken) {
+        this(
+                builder,
+                riskScoringService,
+                dependencyAnalysisService,
+                githubToken,
+                new GitHubPatchPreparationService()
+        );
+    }
+
+    ChangeRiskAnalysisService(
+            RestClient.Builder builder,
+            RiskScoringService riskScoringService,
+            DependencyAnalysisService dependencyAnalysisService,
+            String githubToken,
+            GitHubPatchPreparationService patchPreparationService) {
+        this(
+                builder,
+                riskScoringService,
+                dependencyAnalysisService,
+                githubToken,
+                patchPreparationService,
+                disabledAiAnalyzer()
+        );
+    }
+
+    ChangeRiskAnalysisService(
+            RestClient.Builder builder,
+            RiskScoringService riskScoringService,
+            DependencyAnalysisService dependencyAnalysisService,
+            String githubToken,
+            GitHubPatchPreparationService patchPreparationService,
+            AiChangeRiskAnalysisService aiChangeRiskAnalysisService) {
 
         this.riskScoringService = riskScoringService;
         this.dependencyAnalysisService = dependencyAnalysisService;
+        this.patchPreparationService = patchPreparationService;
+        this.aiChangeRiskAnalysisService = aiChangeRiskAnalysisService;
 
         RestClient.Builder configuredBuilder = builder
                 .baseUrl("https://api.github.com")
@@ -104,6 +145,31 @@ public class ChangeRiskAnalysisService {
         }
 
         this.github = configuredBuilder.build();
+    }
+
+    private static AiChangeRiskAnalysisService disabledAiAnalyzer() {
+        AiAnalysisClient disabledClient = new AiAnalysisClient() {
+            @Override
+            public boolean isConfigured() {
+                return false;
+            }
+
+            @Override
+            public String generateStructuredText(
+                    String instructions,
+                    String input,
+                    String schemaName,
+                    Map<String, Object> schema) {
+                throw new IllegalStateException(
+                        "AI analysis is disabled for this compatibility constructor."
+                );
+            }
+        };
+
+        return new AiChangeRiskAnalysisService(
+                disabledClient,
+                new AiFindingEvidenceValidator()
+        );
     }
 
     public Map<String, Object> analyze(
@@ -126,6 +192,19 @@ public class ChangeRiskAnalysisService {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
                         "GitHub returned an invalid commit comparison.");
+            }
+
+            GitHubPatchPreparationService.PreparationResult patchPreparation =
+                    patchPreparationService.prepare(files);
+
+            Map<String, String> patchStatuses = new LinkedHashMap<>();
+
+            for (GitHubPatchPreparationService.PreparedPatch preparedPatch
+                    : patchPreparation.patches()) {
+                patchStatuses.put(
+                        preparedPatch.file(),
+                        preparedPatch.status()
+                );
             }
 
             List<Map<String, Object>> changedFiles = new ArrayList<>();
@@ -162,6 +241,10 @@ public class ChangeRiskAnalysisService {
                 changed.put("additions", additions);
                 changed.put("deletions", deletions);
                 changed.put("changes", changes);
+                changed.put(
+                        "patchStatus",
+                        patchStatuses.getOrDefault(path, "MISSING")
+                );
 
                 changedFiles.add(changed);
 
@@ -171,6 +254,14 @@ public class ChangeRiskAnalysisService {
 
                 classifyChange(path, status, changes, findings);
             }
+
+            // AI analysis uses sanitized patches and validates every finding
+            // against exact added-line evidence before accepting it.
+            AiChangeRiskAnalysisService.AnalysisResult aiResult =
+                    aiChangeRiskAnalysisService.analyze(
+                            patchPreparation.patches()
+                    );
+            findings.addAll(aiResult.findings());
 
             // Analyze dependencies on the PR base branch.
             Map<String, Object> dependencyImpact =
@@ -191,18 +282,24 @@ public class ChangeRiskAnalysisService {
             result.put("totalAdditions", totalAdditions);
             result.put("totalDeletions", totalDeletions);
             result.put("changedFiles", changedFiles);
+            result.put("patchCoverage", patchPreparation.coverage());
 
-            // Existing risk-scoring behavior remains unchanged.
+            // Score deterministic and evidence-validated AI findings together.
             result.put("findingCount", findings.size());
             result.putAll(riskScoringService.calculate(findings));
             result.put("findings", findings);
+            result.put("aiAnalysis", Map.of(
+                    "status", aiResult.status(),
+                    "acceptedFindingCount", aiResult.findings().size(),
+                    "rejectedFindingCount", aiResult.rejectedFindingCount()
+            ));
 
             // New dependency-impact information.
             result.put("dependencyImpact", dependencyImpact);
 
             result.put(
                     "note",
-                    "Heuristic change-risk assessment. Review findings before merging."
+                    "Change-risk assessment combines deterministic heuristics and evidence-validated AI findings. Review findings before merging."
             );
 
             return result;

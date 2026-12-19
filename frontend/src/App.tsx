@@ -9,7 +9,10 @@ import DependencyGraph from "./DependencyGraph";
 import "./App.css";
 
 const API_BASE =
-  "https://tracemind-api-aditya-5ivx.onrender.com/api/v1";
+  import.meta.env.VITE_API_BASE_URL ??
+  (import.meta.env.DEV
+    ? "http://localhost:8081/api/v1"
+    : "https://tracemind-api-aditya-5ivx.onrender.com/api/v1");
 
 const GITHUB_REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+$/;
 
@@ -121,10 +124,24 @@ type CodeAnalysisResult = {
 
 type ChangeRiskFinding = {
   file: string;
-  severity: "HIGH" | "MEDIUM" | "LOW";
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
   rule: string;
   explanation: string;
   recommendation: string;
+  category?: string;
+  confidence?: number;
+  line?: number;
+  evidence?: {
+    line: number;
+    quote: string;
+  };
+  source?: "AI";
+};
+
+type AiAnalysis = {
+  status: "DISABLED" | "NO_PATCHES" | "COMPLETED" | "FAILED";
+  acceptedFindingCount: number;
+  rejectedFindingCount: number;
 };
 
 type ChangedFile = {
@@ -175,6 +192,7 @@ type ChangeRiskResult = {
   riskLevel: string;
   severityCounts: { high: number; medium: number; low: number };
   findings: ChangeRiskFinding[];
+  aiAnalysis?: AiAnalysis;
   dependencyImpact: DependencyImpact;
   note: string;
 };
@@ -366,15 +384,65 @@ function isCodeAnalysisResult(
 }
 
 function isChangeRiskFinding(value: unknown): value is ChangeRiskFinding {
+  if (
+    !isRecord(value) ||
+    typeof value.file !== "string" ||
+    !["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"].includes(
+      String(value.severity),
+    ) ||
+    typeof value.rule !== "string" ||
+    typeof value.explanation !== "string" ||
+    typeof value.recommendation !== "string"
+  ) {
+    return false;
+  }
+
+  if (
+    value.category !== undefined &&
+    typeof value.category !== "string"
+  ) {
+    return false;
+  }
+
+  if (
+    value.confidence !== undefined &&
+    (typeof value.confidence !== "number" ||
+      !Number.isFinite(value.confidence) ||
+      value.confidence < 0 ||
+      value.confidence > 1)
+  ) {
+    return false;
+  }
+
+  if (
+    value.line !== undefined &&
+    (!Number.isInteger(value.line) || Number(value.line) < 1)
+  ) {
+    return false;
+  }
+
+  if (value.evidence !== undefined) {
+    if (
+      !isRecord(value.evidence) ||
+      !Number.isInteger(value.evidence.line) ||
+      Number(value.evidence.line) < 1 ||
+      typeof value.evidence.quote !== "string"
+    ) {
+      return false;
+    }
+  }
+
+  return value.source === undefined || value.source === "AI";
+}
+
+function isAiAnalysis(value: unknown): value is AiAnalysis {
   return (
     isRecord(value) &&
-    typeof value.file === "string" &&
-    (value.severity === "HIGH" ||
-      value.severity === "MEDIUM" ||
-      value.severity === "LOW") &&
-    typeof value.rule === "string" &&
-    typeof value.explanation === "string" &&
-    typeof value.recommendation === "string"
+    ["DISABLED", "NO_PATCHES", "COMPLETED", "FAILED"].includes(
+      String(value.status),
+    ) &&
+    isNonNegativeNumber(value.acceptedFindingCount) &&
+    isNonNegativeNumber(value.rejectedFindingCount)
   );
 }
 
@@ -461,6 +529,7 @@ function isChangeRiskResult(value: unknown): value is ChangeRiskResult {
     isNonNegativeNumber(value.severityCounts.low) &&
     Array.isArray(value.findings) &&
     value.findings.every(isChangeRiskFinding) &&
+    (value.aiAnalysis === undefined || isAiAnalysis(value.aiAnalysis)) &&
     isDependencyImpact(value.dependencyImpact) &&
     typeof value.note === "string"
   );
@@ -2660,6 +2729,31 @@ function App() {
                   </span>
                 </div>
 
+                {changeRisk.aiAnalysis && (
+                  <div className="ai-analysis-summary">
+                    <div className="ai-analysis-heading">
+                      <strong>AI-assisted analysis</strong>
+                      <span className={`ai-analysis-status ai-status-${changeRisk.aiAnalysis.status.toLowerCase()}`}>
+                        {changeRisk.aiAnalysis.status.replaceAll("_", " ")}
+                      </span>
+                    </div>
+                    <div className="ai-analysis-meta">
+                      <span>
+                        Accepted AI findings:{" "}
+                        <strong>{changeRisk.aiAnalysis.acceptedFindingCount}</strong>
+                      </span>
+                      <span>
+                        Rejected findings:{" "}
+                        <strong>{changeRisk.aiAnalysis.rejectedFindingCount}</strong>
+                      </span>
+                    </div>
+                    <p>
+                      AI findings are included only when their evidence matches
+                      an added line in the submitted change.
+                    </p>
+                  </div>
+                )}
+
                 <div className="risk-summary-grid">
                   <div className="risk-summary-card">
                     <span>Risk score · {changeRisk.riskLevel}</span>
@@ -2903,14 +2997,36 @@ function App() {
                             </span>
                             <span className="risk-finding-location">
                               {finding.file}
+                              {finding.line ? `:${finding.line}` : ""}
                             </span>
                           </div>
+                          {(finding.source === "AI" || finding.category) && (
+                            <div className="ai-finding-meta">
+                              {finding.source === "AI" && (
+                                <span className="ai-finding-label">AI finding</span>
+                              )}
+                              {finding.category && <span>{finding.category.replaceAll("_", " ")}</span>}
+                              {finding.confidence !== undefined && (
+                                <span>
+                                  Confidence: {Math.round(finding.confidence * 100)}%
+                                </span>
+                              )}
+                            </div>
+                          )}
                           <h3>{finding.rule}</h3>
                           <p>{finding.explanation}</p>
                           <div className="risk-recommendation">
                             <strong>Recommended action</strong>
                             <p>{finding.recommendation}</p>
                           </div>
+                          {finding.evidence && (
+                            <div className="ai-finding-evidence">
+                              <strong>
+                                Added-line evidence · line {finding.evidence.line}
+                              </strong>
+                              <code>{finding.evidence.quote}</code>
+                            </div>
+                          )}
                         </article>
                       ))}
                     </div>

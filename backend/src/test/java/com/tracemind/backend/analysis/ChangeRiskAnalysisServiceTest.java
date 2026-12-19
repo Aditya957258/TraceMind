@@ -213,6 +213,110 @@ class ChangeRiskAnalysisServiceTest {
     }
 
     @Test
+    void returnsAvailablePatchStatusAndCompleteCoverageWithoutExposingPatch() {
+        Fixture fixture = createFixture();
+
+        fixture.server().expect(requestTo(
+                        "https://api.github.com/repos/acme/demo/compare/main...feature"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "ahead",
+                          "files": [
+                            {
+                              "filename": "src/Calculator.java",
+                              "status": "modified",
+                              "additions": 1,
+                              "deletions": 0,
+                              "changes": 1,
+                              "patch": "@@ -1,0 +1 @@\\n+String api_key = \\"TOP_SECRET_SENTINEL\\";"
+                            }
+                          ]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result =
+                fixture.service().analyze("acme", "demo", "main", "feature");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> changedFiles =
+                (List<Map<String, Object>>) result.get("changedFiles");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> coverage =
+                (Map<String, Object>) result.get("patchCoverage");
+
+        assertEquals(1, changedFiles.size());
+        assertEquals("AVAILABLE", changedFiles.get(0).get("patchStatus"));
+        assertEquals("COMPLETE", coverage.get("status"));
+        assertEquals(1, coverage.get("eligibleFileCount"));
+        assertEquals(1, coverage.get("availableFileCount"));
+        assertEquals(0, coverage.get("missingPatchCount"));
+
+        assertTrue(!result.toString().contains("TOP_SECRET_SENTINEL"));
+        assertTrue(!result.toString().contains("@@ -1,0 +1 @@"));
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void reportsPartialPatchCoverageWhenComparisonContainsMissingPatch() {
+        Fixture fixture = createFixture();
+
+        fixture.server().expect(requestTo(
+                        "https://api.github.com/repos/acme/demo/compare/main...feature"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "ahead",
+                          "files": [
+                            {
+                              "filename": "src/Calculator.java",
+                              "status": "modified",
+                              "additions": 1,
+                              "deletions": 0,
+                              "changes": 1,
+                              "patch": "@@ -1,0 +1 @@\\n+return calculate();"
+                            },
+                            {
+                              "filename": "src/Service.java",
+                              "status": "modified",
+                              "additions": 1,
+                              "deletions": 0,
+                              "changes": 1
+                            }
+                          ]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result =
+                fixture.service().analyze("acme", "demo", "main", "feature");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> changedFiles =
+                (List<Map<String, Object>>) result.get("changedFiles");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> coverage =
+                (Map<String, Object>) result.get("patchCoverage");
+
+        assertEquals(2, changedFiles.size());
+        assertEquals("AVAILABLE", changedFiles.get(0).get("patchStatus"));
+        assertEquals("MISSING", changedFiles.get(1).get("patchStatus"));
+
+        assertEquals("PARTIAL", coverage.get("status"));
+        assertEquals(2, coverage.get("changedFileCount"));
+        assertEquals(1, coverage.get("eligibleFileCount"));
+        assertEquals(1, coverage.get("availableFileCount"));
+        assertEquals(1, coverage.get("missingPatchCount"));
+
+        assertTrue(!result.toString().contains("return calculate();"));
+        assertTrue(!result.toString().contains("@@ -1,0 +1 @@"));
+
+        fixture.server().verify();
+    }
+
+    @Test
     void returnsLowRiskWhenNoHeuristicFindingsExist() {
         Fixture fixture = createFixture();
 
