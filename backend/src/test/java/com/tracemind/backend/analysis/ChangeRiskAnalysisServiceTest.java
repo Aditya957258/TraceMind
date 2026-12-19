@@ -153,6 +153,30 @@ class ChangeRiskAnalysisServiceTest {
     }
 
     @Test
+    void encodesSlashInHeadBranchReferenceForGithubComparison() {
+        Fixture fixture = createFixture();
+
+        fixture.server().expect(requestTo(
+                        "https://api.github.com/repos/acme/demo/compare/main...test%2Fchange-risk-smoke"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "diverged",
+                          "files": []
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        fixture.service().analyze(
+                "acme",
+                "demo",
+                "main",
+                "test/change-risk-smoke"
+        );
+
+        fixture.server().verify();
+    }
+
+    @Test
     void analyzesChangedFilesAndCalculatesRisk() {
         Fixture fixture = createFixture();
 

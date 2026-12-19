@@ -309,6 +309,20 @@ public class ChangeRiskAnalysisService {
 
         } catch (RestClientResponseException ex) {
             int code = ex.getStatusCode().value();
+            String requestId = ex.getResponseHeaders() != null
+                    ? ex.getResponseHeaders().getFirst("X-GitHub-Request-Id")
+                    : null;
+            String responseBody = ex.getResponseBodyAsString();
+            if (responseBody.length() > 500) {
+                responseBody = responseBody.substring(0, 500);
+            }
+
+            log.warn(
+                    "GitHub comparison failed: status={}, requestId={}, response={}",
+                    code,
+                    requestId,
+                    responseBody
+            );
 
             if (code == 404) {
                 throw new ResponseStatusException(
