@@ -64,6 +64,37 @@ public class AiChangeRiskAnalysisService {
             - Prefer no finding over speculation. Do not claim that a
               potential issue is a confirmed exploit or guaranteed failure.
 
+            TEST FIXTURE RULES (MANDATORY):
+            - Treat test source files, test methods, mocks, stubs, and fixture
+              values as test-only; do not describe them as production runtime
+              exposure merely because their names or values contain words such
+              as "sensitive", "token", "password", "request-id", or "secret".
+            - Placeholder values such as "sensitive-request-id" and
+              "sensitive-upstream-response" do not prove that real credentials,
+              personal data, or other protected information are present.
+            - A nearby mock setup or method call is not evidence that a mocked
+              value is logged, returned to a user, committed, or otherwise exposed.
+            - A finding in test code is allowed only when the added lines show
+              a concrete risk to CI/test infrastructure, an actual exposed test
+              artifact, or real credentials/personal data. Do not claim a
+              production runtime impact unless the supplied patch proves that path.
+            - A mock, stub, fixture response, or placeholder test value is not
+              itself a defect and must not be called unnecessary, insecure, or
+              low quality merely because it contains sensitive-looking text.
+            - Do not recommend removing or simplifying mock/fixture setup unless
+              the supplied change proves it is unused, incorrect, or causes a
+              concrete test or CI failure. If no such defect is demonstrated,
+              return no finding.
+            - Do not suppress all test-file findings: report a concrete CI
+              security risk or actual secret exposure when the added code proves it.
+
+            SECURITY EXPOSURE RULES (MANDATORY):
+            - For sensitive-data exposure, identify the protected value (or
+              reliable evidence of its nature) and the concrete path by which
+              it is logged, returned, committed, or otherwise exposed.
+            - Do not infer exposure from a nearby call, a mocked response, a
+              fixture string, or a variable name without a demonstrated data flow.
+
             Consider security, authentication, authorization, API
             compatibility, database behavior, validation, error handling,
             dependencies, configuration, business logic, and test coverage

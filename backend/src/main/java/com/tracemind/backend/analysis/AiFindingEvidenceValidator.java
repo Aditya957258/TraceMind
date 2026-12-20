@@ -218,9 +218,39 @@ public class AiFindingEvidenceValidator {
             return FindingValidation.rejected("FILE_NOT_FOUND");
         }
 
+        // Do not report subjective mock/fixture cleanup as a test defect.
+        // Concrete CI failures and incorrect fixtures remain eligible.
+        if (isUnsupportedTestFixtureQualityClaim(
+                file, category, rule, explanation, recommendation)) {
+            return FindingValidation.rejected(
+                    "UNSUPPORTED_TEST_FIXTURE_QUALITY_CLAIM"
+            );
+        }
+
         String actualAddedLine = addedLines.get(line);
 
-        if (actualAddedLine == null) {
+        // Sensitive-data logging findings must be grounded in the actual
+        // logging sink, even when the model cites a nearby assignment instead.
+        if (isSensitiveLoggingFinding(rule, explanation)) {
+            var loggingSink = addedLines.entrySet().stream()
+                    .filter(entry -> isSensitiveLoggingSink(entry.getValue()))
+                    .min(Map.Entry.comparingByKey())
+                    .orElse(null);
+
+            if (loggingSink == null) {
+                return FindingValidation.rejected(
+                        "UNVERIFIED_SENSITIVE_DATA_EXPOSURE"
+                );
+            }
+
+            // Use only the exact added sink line from the sanitized patch.
+            line = loggingSink.getKey();
+            actualAddedLine = loggingSink.getValue();
+
+            // A verified credential passed to a logging API is a security issue.
+            category = "SECURITY";
+            severity = "HIGH";
+        } else if (actualAddedLine == null) {
             return FindingValidation.rejected("LINE_NOT_ADDED");
         }
 
@@ -239,6 +269,80 @@ public class AiFindingEvidenceValidator {
                 line,
                 groundedEvidence
         ));
+    }
+
+    private boolean isUnsupportedTestFixtureQualityClaim(
+            String file,
+            String category,
+            String rule,
+            String explanation,
+            String recommendation) {
+        String normalizedPath = file.replace('\\', '/').toLowerCase();
+        boolean testFile = normalizedPath.startsWith("src/test/")
+                || normalizedPath.startsWith("src/integrationtest/");
+
+        if (!testFile || !"TEST_COVERAGE".equals(category)) {
+            return false;
+        }
+
+        String claim = (rule + " " + explanation + " " + recommendation)
+                .toLowerCase();
+
+        boolean refersToFixture = claim.contains("mock")
+                || claim.contains("stub")
+                || claim.contains("fixture");
+
+        boolean subjectiveCleanupClaim =
+                claim.contains("unnecessary mock")
+                || claim.contains("unnecessary fixture")
+                || claim.contains("unnecessary stub")
+                || claim.contains("remove the mock")
+                || claim.contains("remove this mock")
+                || claim.contains("remove the fixture")
+                || claim.contains("remove this fixture")
+                || claim.contains("simplify the mock")
+                || claim.contains("simplify the fixture");
+
+        return refersToFixture && subjectiveCleanupClaim;
+    }
+
+    private boolean isSensitiveLoggingFinding(
+            String rule,
+            String explanation) {
+        String claim = (rule + " " + explanation).toLowerCase();
+
+        boolean mentionsLogging = claim.contains("log");
+        boolean mentionsSensitiveData =
+                claim.contains("credential")
+                || claim.contains("api key")
+                || claim.contains("apikey")
+                || claim.contains("secret")
+                || claim.contains("token")
+                || claim.contains("password")
+                || claim.contains("sensitive data");
+
+        return mentionsLogging && mentionsSensitiveData;
+    }
+
+    private boolean isSensitiveLoggingSink(String line) {
+        String normalized = line.toLowerCase();
+
+        boolean loggingCall = normalized.matches(
+                ".*\\b(?:logger|log)\\.(?:trace|debug|info|warn|error)\\s*\\(.*"
+        );
+
+        // Ignore quoted string literals: words in a log message are not
+        // proof that a credential value is being passed to the logger.
+        String codeOnly = normalized.replaceAll(
+                "\"(?:\\\\.|[^\"\\\\])*\"",
+                "\"\""
+        );
+
+        boolean referencesCredential =
+                codeOnly.matches(".*\\b[a-z_$][\\w$]*(?:apikey|credential|secret|token|password)\\b.*")
+                || codeOnly.matches(".*\\b(?:apikey|credential|secret|token|password)\\b.*");
+
+        return loggingCall && referencesCredential;
     }
 
     private String stringValue(Object value, int maxLength) {

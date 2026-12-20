@@ -207,6 +207,26 @@ class AiChangeRiskAnalysisServiceTest {
                                 "specific, technically credible defect or regression"
                         )
                 ))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString(
+                                "TEST FIXTURE RULES (MANDATORY)"
+                        )
+                ))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString(
+                                "Placeholder values such as"
+                        )
+                ))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString(
+                                "A finding in test code is allowed only"
+                        )
+                ))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString(
+                                "concrete path by which"
+                        )
+                ))
                 .andRespond(withSuccess(
                         responseWithFinding(2, "validateInput();"),
                         MediaType.APPLICATION_JSON

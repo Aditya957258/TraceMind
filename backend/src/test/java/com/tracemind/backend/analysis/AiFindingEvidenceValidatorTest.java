@@ -45,6 +45,70 @@ class AiFindingEvidenceValidatorTest {
     }
 
     @Test
+    void rejectsSubjectiveUnnecessaryMockFindingInTestFixture() {
+        var raw = new java.util.HashMap<String, Object>(
+                finding(
+                        "src/test/java/example/GitHubClientTest.java",
+                        399,
+                        "withStatus"
+                )
+        );
+        raw.put("category", "TEST_COVERAGE");
+        raw.put("rule", "Unnecessary Mock Response");
+        raw.put("explanation",
+                "The mock response contains sensitive-looking text but is test-only.");
+        raw.put("recommendation", "Remove it if not needed.");
+
+        var result = validator.validate(
+                List.of(patch(
+                        "src/test/java/example/GitHubClientTest.java",
+                        "@@ -398,0 +399,2 @@\n"
+                                + "+.andRespond(withStatus(HttpStatus.NOT_FOUND)\n"
+                                + "+    .body(\"sensitive-upstream-response\");"
+                )),
+                List.of(raw)
+        );
+
+        assertTrue(result.findings().isEmpty());
+        assertEquals(1, result.rejectedCount());
+        assertEquals(
+                1,
+                result.rejectionReasons().get(
+                        "UNSUPPORTED_TEST_FIXTURE_QUALITY_CLAIM"
+                )
+        );
+    }
+
+    @Test
+    void keepsConcreteCiFailureFindingForMockFixtureEligible() {
+        var raw = new java.util.HashMap<String, Object>(
+                finding(
+                        "src/test/java/example/GitHubClientTest.java",
+                        399,
+                        "withStatus"
+                )
+        );
+        raw.put("category", "TEST_COVERAGE");
+        raw.put("rule", "Broken Mock Response Causes CI Failure");
+        raw.put("explanation",
+                "The incorrect mock response causes the integration test to fail in CI.");
+        raw.put("recommendation",
+                "Correct the mock response to match the API contract.");
+
+        var result = validator.validate(
+                List.of(patch(
+                        "src/test/java/example/GitHubClientTest.java",
+                        "@@ -398,0 +399 @@\n"
+                                + "+.andRespond(withStatus(HttpStatus.NOT_FOUND));"
+                )),
+                List.of(raw)
+        );
+
+        assertEquals(1, result.findings().size());
+        assertEquals(0, result.rejectedCount());
+    }
+
+    @Test
     void acceptsEvidenceFromAnExactAddedLine() {
         var result = validator.validate(
                 List.of(patch(
@@ -280,6 +344,104 @@ class AiFindingEvidenceValidatorTest {
     }
 
 
+
+    @Test
+    void rejectsSensitiveDataFindingOnMockFixtureWithoutLoggingSink() {
+        var raw = new java.util.HashMap<String, Object>(
+                finding(
+                        "src/test/java/example/GitHubClientTest.java",
+                        399,
+                        "sensitive-upstream-response"
+                )
+        );
+        raw.put("category", "SECURITY");
+        raw.put("severity", "MEDIUM");
+        raw.put("rule", "Sensitive Data Exposure");
+        raw.put("explanation",
+                "The sensitive response body and request ID could be exposed in logs.");
+
+        var result = validator.validate(
+                List.of(patch(
+                        "src/test/java/example/GitHubClientTest.java",
+                        "@@ -398,0 +399,3 @@\n"
+                                + "+.andRespond(withStatus(HttpStatus.NOT_FOUND)\n"
+                                + "+    .body(\"sensitive-upstream-response\")\n"
+                                + "+    .header(\"X-GitHub-Request-Id\", \"sensitive-request-id\");"
+                )),
+                List.of(raw)
+        );
+
+        assertTrue(result.findings().isEmpty());
+        assertEquals(1, result.rejectedCount());
+        assertEquals(
+                1,
+                result.rejectionReasons().get("UNVERIFIED_SENSITIVE_DATA_EXPOSURE")
+        );
+    }
+
+    @Test
+    void rejectsCredentialKeywordOnlyInsideLoggingMessage() {
+        var raw = new java.util.HashMap<String, Object>(
+                finding(
+                        "src/main/java/example/AuthService.java",
+                        41,
+                        "logger.warn"
+                )
+        );
+        raw.put("category", "SECURITY");
+        raw.put("severity", "HIGH");
+        raw.put("rule", "Logging Sensitive Data");
+        raw.put("explanation", "The credential is exposed in logs.");
+
+        var result = validator.validate(
+                List.of(patch(
+                        "src/main/java/example/AuthService.java",
+                        "@@ -40,0 +41 @@\n"
+                                + "+logger.warn(\"Authentication failed; credential rejected\");"
+                )),
+                List.of(raw)
+        );
+
+        assertTrue(result.findings().isEmpty());
+        assertEquals(1, result.rejectedCount());
+        assertEquals(
+                1,
+                result.rejectionReasons().get("UNVERIFIED_SENSITIVE_DATA_EXPOSURE")
+        );
+    }
+
+    @Test
+    void acceptsProductionCredentialLoggingAsHighSecurityFindingOnSinkLine() {
+        var raw = new java.util.HashMap<String, Object>(
+                finding(
+                        "src/main/java/example/AuthService.java",
+                        41,
+                        "String apiKey"
+                )
+        );
+        raw.put("category", "CONFIGURATION");
+        raw.put("severity", "LOW");
+        raw.put("rule", "Logging Sensitive Data");
+        raw.put("explanation",
+                "The production API key is logged and could be exposed.");
+
+        var result = validator.validate(
+                List.of(patch(
+                        "src/main/java/example/AuthService.java",
+                        "@@ -40,0 +41,2 @@\n"
+                                + "+String apiKey = credentialStore.loadProductionApiKey();\n"
+                                + "+logger.warn(\"Authentication failed; rejected credential={}\", apiKey);"
+                )),
+                List.of(raw)
+        );
+
+        assertEquals(1, result.findings().size());
+        assertEquals(0, result.rejectedCount());
+        assertEquals("SECURITY", result.findings().get(0).category());
+        assertEquals("HIGH", result.findings().get(0).severity());
+        assertEquals(42, result.findings().get(0).line());
+        assertTrue(result.findings().get(0).evidence().contains("logger.warn"));
+    }
 
     @Test
     void derivesEvidenceFromTheAddedLineWhenModelProvidesOnlyLineNumber() {
