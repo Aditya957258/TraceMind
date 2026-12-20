@@ -147,6 +147,61 @@ public class AiChangeRiskAnalysisService {
                             rawFindings
                     );
 
+            if (shouldRetryOllamaConfidence(validation, rawFindings)) {
+                log.info(
+                        "Retrying Ollama change-risk analysis once after confidence-format validation failure."
+                );
+
+                try {
+                    String retryInstructions = INSTRUCTIONS + """
+
+                            CORRECTION REQUIRED:
+                            Your previous response used confidence outside the
+                            required 0.0 to 1.0 range. Retry the analysis.
+                            Return confidence only as a decimal fraction:
+                            0.85 means 85%, never return 85.
+                            Do not change evidence rules or invent findings.
+                            """;
+
+                    String retryResponse = openAIClient.generateStructuredText(
+                            retryInstructions,
+                            input,
+                            "tracemind_change_risk",
+                            responseSchema()
+                    );
+
+                    Object retryParsed =
+                            objectMapper.readValue(retryResponse, Map.class);
+
+                    if (retryParsed instanceof Map<?, ?> retryResponseMap
+                            && retryResponseMap.get("findings") instanceof List<?> retryFindings) {
+                        AiFindingEvidenceValidator.ValidationResult retryValidation =
+                                evidenceValidator.validate(
+                                        submittedPatches,
+                                        retryFindings
+                                );
+
+                        log.info(
+                                "Ollama confidence retry completed: accepted={}, rejected={}, rejectionReasons={}",
+                                retryValidation.findings().size(),
+                                retryValidation.rejectedCount(),
+                                retryValidation.rejectionReasons()
+                        );
+
+                        validation = retryValidation;
+                    } else {
+                        log.warn(
+                                "Ollama confidence retry returned an invalid response structure; retaining the original validation result."
+                        );
+                    }
+                } catch (Exception retryException) {
+                    log.warn(
+                            "Ollama confidence retry failed; retaining the original validation result. Cause: {}",
+                            retryException.getClass().getSimpleName()
+                    );
+                }
+            }
+
             log.info(
                     "AI change-risk validation completed: accepted={}, rejected={}, rejectionReasons={}",
                     validation.findings().size(),
@@ -190,6 +245,20 @@ public class AiChangeRiskAnalysisService {
 
             return result(List.of(), 0, "FAILED");
         }
+    }
+
+    private boolean shouldRetryOllamaConfidence(
+            AiFindingEvidenceValidator.ValidationResult validation,
+            List<?> rawFindings) {
+
+        return openAIClient instanceof OllamaAnalysisClient
+                && rawFindings != null
+                && !rawFindings.isEmpty()
+                && validation.findings().isEmpty()
+                && validation.rejectedCount() > 0
+                && validation.rejectionReasons().size() == 1
+                && validation.rejectionReasons()
+                        .containsKey("OUT_OF_RANGE_CONFIDENCE");
     }
 
     private AnalysisResult result(

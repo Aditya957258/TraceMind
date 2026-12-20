@@ -57,7 +57,77 @@ class AiChangeRiskAnalysisServiceTest {
         );
     }
 
+    private Fixture createOllamaFixture() {
+        RestClient.Builder builder = RestClient.builder()
+                .baseUrl("http://localhost:11434");
+
+        MockRestServiceServer server =
+                MockRestServiceServer.bindTo(builder).build();
+
+        OllamaAnalysisClient client = new OllamaAnalysisClient(
+                builder.build(),
+                "qwen2.5-coder:7b",
+                true
+        );
+
+        return new Fixture(
+                new AiChangeRiskAnalysisService(
+                        client,
+                        new AiFindingEvidenceValidator()
+                ),
+                server
+        );
+    }
+
+    private String ollamaResponseWithConfidence(int line, String confidence) {
+        String findingJson = """
+                {
+                  "findings": [
+                    {
+                      "file": "src/App.java",
+                      "category": "VALIDATION",
+                      "severity": "HIGH",
+                      "rule": "Missing input validation",
+                      "explanation": "The added code uses input without validation.",
+                      "recommendation": "Validate the input before processing.",
+                      "confidence": %s,
+                      "evidence": {
+                        "line": %d,
+                        "quote": "validateInput();"
+                      }
+                    }
+                  ]
+                }
+                """.formatted(confidence, line);
+
+        String escaped = findingJson
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n");
+
+        return """
+                {
+                  "message": {
+                    "role": "assistant",
+                    "content": "%s"
+                  },
+                  "done": true
+                }
+                """.formatted(escaped);
+    }
+
     private String responseWithFinding(int line, String quote) {
+        return responseWithConfidence(line, "0.9", quote);
+    }
+
+    private String responseWithConfidence(int line, String confidence) {
+        return responseWithConfidence(line, confidence, "validateInput();");
+    }
+
+    private String responseWithConfidence(
+            int line,
+            String confidence,
+            String quote) {
         String escapedQuote = quote
                 .replace("\\", "\\\\")
                 .replace("\"", "\\\"");
@@ -72,7 +142,7 @@ class AiChangeRiskAnalysisServiceTest {
                       "rule": "Missing input validation",
                       "explanation": "The added code uses input without validation.",
                       "recommendation": "Validate the input before processing.",
-                      "confidence": 0.9,
+                      "confidence": %s,
                       "evidence": {
                         "line": %d,
                         "quote": "%s"
@@ -80,7 +150,7 @@ class AiChangeRiskAnalysisServiceTest {
                     }
                   ]
                 }
-                """.formatted(line, escapedQuote);
+                """.formatted(confidence, line, escapedQuote);
 
         String escaped = findingJson
                 .replace("\\", "\\\\")
@@ -153,6 +223,71 @@ class AiChangeRiskAnalysisServiceTest {
         assertEquals("AI", result.findings().get(0).get("source"));
         assertEquals("HIGH", result.findings().get(0).get("severity"));
         assertEquals(2, result.findings().get(0).get("line"));
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void retriesOllamaOnceWhenConfidenceIsOutsideTheAllowedRange() {
+        Fixture fixture = createOllamaFixture();
+
+        fixture.server()
+                .expect(requestTo("http://localhost:11434/api/chat"))
+                .andRespond(withSuccess(
+                        ollamaResponseWithConfidence(2, "85"),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        fixture.server()
+                .expect(requestTo("http://localhost:11434/api/chat"))
+                .andRespond(withSuccess(
+                        ollamaResponseWithConfidence(2, "0.85"),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        String diff = """
+                @@ -1 +1,2 @@
+                 existing();
+                +validateInput();
+                """;
+
+        var result = fixture.service().analyze(List.of(
+                patch(diff, diff)
+        ));
+
+        assertEquals("COMPLETED", result.status());
+        assertEquals(1, result.findings().size());
+        assertEquals(0, result.rejectedFindingCount());
+        assertEquals(0.85, result.findings().get(0).get("confidence"));
+        assertEquals(2, result.findings().get(0).get("line"));
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void doesNotRetryOpenAiWhenConfidenceIsOutsideTheAllowedRange() {
+        Fixture fixture = createFixture(true);
+
+        fixture.server()
+                .expect(requestTo("https://api.openai.com/v1/responses"))
+                .andRespond(withSuccess(
+                        responseWithConfidence(2, "85"),
+                        MediaType.APPLICATION_JSON
+                ));
+
+        String diff = """
+                @@ -1 +1,2 @@
+                 existing();
+                +validateInput();
+                """;
+
+        var result = fixture.service().analyze(List.of(
+                patch(diff, diff)
+        ));
+
+        assertEquals("COMPLETED", result.status());
+        assertTrue(result.findings().isEmpty());
+        assertEquals(1, result.rejectedFindingCount());
 
         fixture.server().verify();
     }
