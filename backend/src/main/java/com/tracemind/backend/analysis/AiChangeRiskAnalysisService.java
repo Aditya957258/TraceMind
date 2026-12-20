@@ -40,11 +40,34 @@ public class AiChangeRiskAnalysisService {
             - If the exact added line cannot be identified, omit that finding.
             - Do not invent line numbers, files, APIs, or behavior.
 
-            Prefer no finding over speculation. Do not claim that a potential
-            issue is a confirmed exploit or guaranteed failure. Consider
-            security, authentication, authorization, API compatibility,
-            database behavior, validation, error handling, dependencies,
-            configuration, business logic, and test coverage.
+            FINDING QUALITY RULES (MANDATORY):
+            - Report a finding only when the added code itself creates a
+              specific, technically credible defect or regression.
+            - Explain the concrete failure mode and its realistic impact.
+              Connect the added line to the consequence; do not merely describe
+              a theoretical possibility.
+            - Do not infer vulnerabilities from variable names, identifiers,
+              logging, or data types alone. For example, do not assume a
+              request ID is sensitive without evidence that it contains
+              credentials, personal data, or another protected value.
+            - Do not flag bounded logging, defensive code, missing tests,
+              or stylistic preferences as runtime defects without a
+              demonstrated risk introduced by the supplied change.
+            - Do not recommend generic actions such as "add validation" or
+              "improve error handling" unless the patch shows exactly what
+              input or failure is mishandled.
+            - Use a concise, specific rule name describing the defect.
+              Never use generic labels such as "CONFIDENCE", "POTENTIAL
+              ISSUE", or "CODE QUALITY".
+            - If impact depends on unknown callers, configuration, data,
+              or code outside the supplied patches, omit the finding.
+            - Prefer no finding over speculation. Do not claim that a
+              potential issue is a confirmed exploit or guaranteed failure.
+
+            Consider security, authentication, authorization, API
+            compatibility, database behavior, validation, error handling,
+            dependencies, configuration, business logic, and test coverage
+            only when the supplied added lines establish a concrete risk.
 
             CONFIDENCE RULES (MANDATORY):
             - Every finding must include a numeric confidence between 0.0 and 1.0.
@@ -238,9 +261,16 @@ public class AiChangeRiskAnalysisService {
             );
 
         } catch (Exception ex) {
+            Throwable rootCause = ex;
+            while (rootCause.getCause() != null
+                    && rootCause.getCause() != rootCause) {
+                rootCause = rootCause.getCause();
+            }
+
             log.warn(
-                    "AI change-risk analysis failed; deterministic analysis will continue. Cause: {}",
-                    ex.getClass().getSimpleName()
+                    "AI change-risk analysis failed; deterministic analysis will continue. Cause: {}, root cause: {}",
+                    ex.getClass().getSimpleName(),
+                    rootCause.getClass().getSimpleName()
             );
 
             return result(List.of(), 0, "FAILED");

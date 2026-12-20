@@ -91,7 +91,8 @@ public class OllamaAnalysisClient implements AiAnalysisClient {
         } catch (RestClientException exception) {
             throw new IllegalStateException(
                     "Ollama request failed: " +
-                    exception.getClass().getSimpleName()
+                    exception.getClass().getSimpleName(),
+                    exception
             );
         }
     }

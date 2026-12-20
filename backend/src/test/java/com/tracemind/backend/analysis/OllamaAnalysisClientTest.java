@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -256,6 +257,7 @@ class OllamaAnalysisClientTest {
         assertTrue(exception.getMessage().contains("request failed"));
         assertFalse(exception.getMessage().contains(
                 "sensitive-provider-detail"));
+        assertTrue(exception.getCause() instanceof RestClientException);
 
         fixture.server().verify();
     }

@@ -202,6 +202,11 @@ class AiChangeRiskAnalysisServiceTest {
                 .andExpect(content().string(
                         org.hamcrest.Matchers.containsString("validateInput();")
                 ))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString(
+                                "specific, technically credible defect or regression"
+                        )
+                ))
                 .andRespond(withSuccess(
                         responseWithFinding(2, "validateInput();"),
                         MediaType.APPLICATION_JSON
