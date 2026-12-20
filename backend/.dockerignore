@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+*.log
+.DS_Store
+*.save
+*.backup*
+*.before-*
+target
+node_modules
+dist
