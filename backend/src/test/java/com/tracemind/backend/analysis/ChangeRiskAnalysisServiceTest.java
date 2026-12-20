@@ -396,7 +396,10 @@ class ChangeRiskAnalysisServiceTest {
         fixture.server().expect(requestTo(
                         "https://api.github.com/repos/acme/demo/compare/main...missing"))
                 .andExpect(method(HttpMethod.GET))
-                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .body("sensitive-upstream-response")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-GitHub-Request-Id", "sensitive-request-id"));
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
