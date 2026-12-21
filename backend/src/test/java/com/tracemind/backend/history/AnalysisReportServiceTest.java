@@ -258,4 +258,59 @@ class AnalysisReportServiceTest {
         assertNotNull(summary.getCreatedAt());
     }
 
+
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private AnalysisReportComparisonService comparisonService;
+
+    @org.junit.jupiter.api.Test
+    void comparesPersistedReportsWithinWorkspace() {
+
+        java.util.UUID workspace = java.util.UUID.randomUUID();
+
+        AnalysisReport previous = service.save(
+                workspace,
+                AnalysisType.CHANGE_RISK,
+                "owner/repository",
+                null, BASE, HEAD, null, "1.0",
+                java.util.Map.of(
+                        "repository", "owner/repository",
+                        "base", BASE,
+                        "head", HEAD,
+                        "riskScore", 10,
+                        "riskLevel", "LOW",
+                        "findingCount", 1));
+
+        AnalysisReport current = service.save(
+                workspace,
+                AnalysisType.CHANGE_RISK,
+                "owner/repository",
+                null, BASE, HEAD, null, "1.0",
+                java.util.Map.of(
+                        "repository", "owner/repository",
+                        "base", BASE,
+                        "head", HEAD,
+                        "riskScore", 0,
+                        "riskLevel", "LOW",
+                        "findingCount", 0));
+
+        var result = comparisonService.compare(
+                workspace, previous.getId(), current.getId());
+
+        var metrics = (java.util.Map<?, ?>)
+                result.get("metrics");
+
+        var score = (java.util.Map<?, ?>)
+                metrics.get("riskScore");
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                -10L, score.get("delta"));
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                java.util.NoSuchElementException.class,
+                () -> comparisonService.compare(
+                        java.util.UUID.randomUUID(),
+                        previous.getId(), current.getId()));
+    }
+
 }
