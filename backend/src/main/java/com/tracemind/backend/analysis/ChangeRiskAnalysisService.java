@@ -172,6 +172,203 @@ public class ChangeRiskAnalysisService {
         );
     }
 
+    /**
+     * Analyzes previously retrieved GitHub change evidence.
+     * Shared by branch comparisons and pull request analysis.
+     * Callers must establish repository access and evidence coverage.
+     */
+    Map<String, Object> analyzeEvidence(
+            String owner,
+            String repo,
+            String base,
+            String head,
+            Object comparisonStatus,
+            List<?> files) {
+
+        return analyzeEvidence(
+                owner, repo, base, head,
+                comparisonStatus, files,
+                () -> dependencyAnalysisService.analyze(
+                        owner, repo, base)
+        );
+    }
+
+    Map<String, Object> analyzePublicEvidence(
+            String owner,
+            String repo,
+            String base,
+            String head,
+            Object comparisonStatus,
+            List<?> files,
+            RepositorySnapshotFactory snapshotFactory) {
+
+        return analyzeEvidence(
+                owner, repo, base, head,
+                comparisonStatus, files,
+                () -> {
+                    RepositorySnapshot snapshot =
+                            snapshotFactory.create(owner, repo, base);
+
+                    Map<String, Object> dependencies =
+                            new LinkedHashMap<>(
+                                    dependencyAnalysisService.analyze(
+                                            snapshot)
+                            );
+
+                    dependencies.put(
+                            "blobBudgetExhausted",
+                            snapshot.blobBudgetExhausted()
+                    );
+
+                    dependencies.put(
+                            "blobRetrievalStopReason",
+                            snapshot.blobRetrievalStopReason()
+                    );
+
+                    dependencies.put(
+                            "blobRequestCount",
+                            snapshot.blobRequestCount()
+                    );
+
+                    return dependencies;
+                }
+        );
+    }
+
+    private Map<String, Object> analyzeEvidence(
+            String owner,
+            String repo,
+            String base,
+            String head,
+            Object comparisonStatus,
+            List<?> files,
+            java.util.function.Supplier<Map<String, Object>>
+                    dependencySupplier) {
+
+        validateName(owner, "owner");
+        validateName(repo, "repository");
+        validateRef(base, "base");
+        validateRef(head, "head");
+
+        if (files == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "GitHub returned invalid change evidence."
+            );
+        }
+
+        GitHubPatchPreparationService.PreparationResult patchPreparation =
+                patchPreparationService.prepare(files);
+
+        Map<String, String> patchStatuses = new LinkedHashMap<>();
+
+        for (GitHubPatchPreparationService.PreparedPatch preparedPatch
+                : patchPreparation.patches()) {
+            patchStatuses.put(
+                    preparedPatch.file(),
+                    preparedPatch.status()
+            );
+        }
+
+        List<Map<String, Object>> changedFiles = new ArrayList<>();
+        List<Map<String, Object>> dependencyChangedFiles = new ArrayList<>();
+        List<Map<String, Object>> findings = new ArrayList<>();
+
+        int totalAdditions = 0;
+        int totalDeletions = 0;
+
+        for (Object item : files) {
+            if (!(item instanceof Map<?, ?> file)
+                    || !(file.get("filename") instanceof String path)) {
+                continue;
+            }
+
+            int additions = number(file.get("additions"));
+            int deletions = number(file.get("deletions"));
+            int changes = number(file.get("changes"));
+            String status = String.valueOf(file.get("status"));
+
+            String dependencyPath = path;
+            if ("renamed".equalsIgnoreCase(status)
+                    && file.get("previous_filename") instanceof String previousPath
+                    && !previousPath.isBlank()) {
+                dependencyPath = previousPath;
+            }
+
+            totalAdditions += additions;
+            totalDeletions += deletions;
+
+            Map<String, Object> changed = new LinkedHashMap<>();
+            changed.put("file", path);
+            changed.put("status", status);
+            changed.put("additions", additions);
+            changed.put("deletions", deletions);
+            changed.put("changes", changes);
+            changed.put(
+                    "patchStatus",
+                    patchStatuses.getOrDefault(path, "MISSING")
+            );
+
+            changedFiles.add(changed);
+
+            Map<String, Object> dependencyChanged = new LinkedHashMap<>(changed);
+            dependencyChanged.put("dependencyPath", dependencyPath);
+            dependencyChangedFiles.add(dependencyChanged);
+
+            classifyChange(path, status, changes, findings);
+        }
+
+        // AI analysis uses sanitized patches and validates every finding
+        // against exact added-line evidence before accepting it.
+        AiChangeRiskAnalysisService.AnalysisResult aiResult =
+                aiChangeRiskAnalysisService.analyze(
+                        patchPreparation.patches()
+                );
+        findings.addAll(aiResult.findings());
+
+        // Analyze dependencies on the PR base branch.
+        Map<String, Object> dependencyImpact =
+                buildDependencyImpact(
+                        owner,
+                        repo,
+                        base,
+                        dependencyChangedFiles,
+                        dependencySupplier
+                );
+
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        result.put("repository", owner + "/" + repo);
+        result.put("base", base);
+        result.put("head", head);
+        result.put("comparisonStatus", comparisonStatus);
+        result.put("changedFileCount", changedFiles.size());
+        result.put("totalAdditions", totalAdditions);
+        result.put("totalDeletions", totalDeletions);
+        result.put("changedFiles", changedFiles);
+        result.put("patchCoverage", patchPreparation.coverage());
+
+        // Score deterministic and evidence-validated AI findings together.
+        result.put("findingCount", findings.size());
+        result.putAll(riskScoringService.calculate(findings));
+        result.put("findings", findings);
+        result.put("aiAnalysis", Map.of(
+                "status", aiResult.status(),
+                "acceptedFindingCount", aiResult.findings().size(),
+                "rejectedFindingCount", aiResult.rejectedFindingCount()
+        ));
+
+        // New dependency-impact information.
+        result.put("dependencyImpact", dependencyImpact);
+
+        result.put(
+                "note",
+                "Change-risk assessment combines deterministic heuristics and evidence-validated AI findings. Review findings before merging."
+        );
+
+        return result;
+    }
+
     public Map<String, Object> analyze(
             String owner, String repo, String base, String head) {
 
@@ -194,115 +391,14 @@ public class ChangeRiskAnalysisService {
                         "GitHub returned an invalid commit comparison.");
             }
 
-            GitHubPatchPreparationService.PreparationResult patchPreparation =
-                    patchPreparationService.prepare(files);
-
-            Map<String, String> patchStatuses = new LinkedHashMap<>();
-
-            for (GitHubPatchPreparationService.PreparedPatch preparedPatch
-                    : patchPreparation.patches()) {
-                patchStatuses.put(
-                        preparedPatch.file(),
-                        preparedPatch.status()
-                );
-            }
-
-            List<Map<String, Object>> changedFiles = new ArrayList<>();
-            List<Map<String, Object>> dependencyChangedFiles = new ArrayList<>();
-            List<Map<String, Object>> findings = new ArrayList<>();
-
-            int totalAdditions = 0;
-            int totalDeletions = 0;
-
-            for (Object item : files) {
-                if (!(item instanceof Map<?, ?> file)
-                        || !(file.get("filename") instanceof String path)) {
-                    continue;
-                }
-
-                int additions = number(file.get("additions"));
-                int deletions = number(file.get("deletions"));
-                int changes = number(file.get("changes"));
-                String status = String.valueOf(file.get("status"));
-
-                String dependencyPath = path;
-                if ("renamed".equalsIgnoreCase(status)
-                        && file.get("previous_filename") instanceof String previousPath
-                        && !previousPath.isBlank()) {
-                    dependencyPath = previousPath;
-                }
-
-                totalAdditions += additions;
-                totalDeletions += deletions;
-
-                Map<String, Object> changed = new LinkedHashMap<>();
-                changed.put("file", path);
-                changed.put("status", status);
-                changed.put("additions", additions);
-                changed.put("deletions", deletions);
-                changed.put("changes", changes);
-                changed.put(
-                        "patchStatus",
-                        patchStatuses.getOrDefault(path, "MISSING")
-                );
-
-                changedFiles.add(changed);
-
-                Map<String, Object> dependencyChanged = new LinkedHashMap<>(changed);
-                dependencyChanged.put("dependencyPath", dependencyPath);
-                dependencyChangedFiles.add(dependencyChanged);
-
-                classifyChange(path, status, changes, findings);
-            }
-
-            // AI analysis uses sanitized patches and validates every finding
-            // against exact added-line evidence before accepting it.
-            AiChangeRiskAnalysisService.AnalysisResult aiResult =
-                    aiChangeRiskAnalysisService.analyze(
-                            patchPreparation.patches()
-                    );
-            findings.addAll(aiResult.findings());
-
-            // Analyze dependencies on the PR base branch.
-            Map<String, Object> dependencyImpact =
-                    buildDependencyImpact(
-                            owner,
-                            repo,
-                            base,
-                            dependencyChangedFiles
-                    );
-
-            Map<String, Object> result = new LinkedHashMap<>();
-
-            result.put("repository", owner + "/" + repo);
-            result.put("base", base);
-            result.put("head", head);
-            result.put("comparisonStatus", comparison.get("status"));
-            result.put("changedFileCount", changedFiles.size());
-            result.put("totalAdditions", totalAdditions);
-            result.put("totalDeletions", totalDeletions);
-            result.put("changedFiles", changedFiles);
-            result.put("patchCoverage", patchPreparation.coverage());
-
-            // Score deterministic and evidence-validated AI findings together.
-            result.put("findingCount", findings.size());
-            result.putAll(riskScoringService.calculate(findings));
-            result.put("findings", findings);
-            result.put("aiAnalysis", Map.of(
-                    "status", aiResult.status(),
-                    "acceptedFindingCount", aiResult.findings().size(),
-                    "rejectedFindingCount", aiResult.rejectedFindingCount()
-            ));
-
-            // New dependency-impact information.
-            result.put("dependencyImpact", dependencyImpact);
-
-            result.put(
-                    "note",
-                    "Change-risk assessment combines deterministic heuristics and evidence-validated AI findings. Review findings before merging."
+            return analyzeEvidence(
+                    owner,
+                    repo,
+                    base,
+                    head,
+                    comparison.get("status"),
+                    files
             );
-
-            return result;
 
         } catch (ResponseStatusException ex) {
             throw ex;
@@ -348,7 +444,9 @@ public class ChangeRiskAnalysisService {
             String owner,
             String repo,
             String base,
-            List<Map<String, Object>> changedFiles) {
+            List<Map<String, Object>> changedFiles,
+            java.util.function.Supplier<Map<String, Object>>
+                    dependencySupplier) {
 
         Map<String, Object> result = new LinkedHashMap<>();
 
@@ -357,11 +455,7 @@ public class ChangeRiskAnalysisService {
 
         try {
             Map<String, Object> dependencyResult =
-                    dependencyAnalysisService.analyze(
-                            owner,
-                            repo,
-                            base
-                    );
+                    dependencySupplier.get();
 
             if (dependencyResult == null) {
                 result.put(
@@ -406,6 +500,24 @@ public class ChangeRiskAnalysisService {
 
             Set<String> allDirectDependents = new LinkedHashSet<>();
             Set<String> allTransitiveDependents = new LinkedHashSet<>();
+
+            Set<String> affectedFiles = new java.util.TreeSet<>();
+            Set<String> changedPaths = new LinkedHashSet<>();
+            Set<String> changedFilesInCycles = new java.util.TreeSet<>();
+
+            Map<String, Integer> dependentDistances =
+                    new java.util.TreeMap<>();
+
+            int maxImpactDepth = 0;
+            boolean advancedMetricsComplete = true;
+
+            for (Map<String, Object> changedFile : changedFiles) {
+                String path = String.valueOf(changedFile.get("file"));
+                changedPaths.add(path);
+                changedPaths.add(String.valueOf(
+                        changedFile.getOrDefault("dependencyPath", path)
+                ));
+            }
 
             int changedFilesWithImpact = 0;
             int changedSourceFileCount = 0;
@@ -452,6 +564,54 @@ public class ChangeRiskAnalysisService {
                 allDirectDependents.addAll(directDependents);
                 allTransitiveDependents.addAll(transitiveDependents);
 
+                affectedFiles.addAll(directDependents);
+                affectedFiles.addAll(transitiveDependents);
+
+                Set<String> fileDependents = new LinkedHashSet<>();
+                fileDependents.addAll(directDependents);
+                fileDependents.addAll(transitiveDependents);
+
+                Map<String, Integer> fileDistances =
+                        new java.util.TreeMap<>();
+
+                Object rawDistances = fileImpact.get("dependentDistances");
+                Object rawCycle = fileImpact.get("participatesInCycle");
+
+                boolean validDistances = rawDistances instanceof Map<?, ?>;
+
+                if (rawDistances instanceof Map<?, ?> distances) {
+                    for (String dependent : fileDependents) {
+                        Object distance = distances.get(dependent);
+
+                        if (distance instanceof Integer value
+                                && value > 0
+                                && (directDependents.contains(dependent)
+                                    ? value == 1 : value >= 2)) {
+                            fileDistances.put(dependent, value);
+                        } else {
+                            validDistances = false;
+                        }
+                    }
+                }
+
+                if (!validDistances || !(rawCycle instanceof Boolean)) {
+                    advancedMetricsComplete = false;
+                }
+
+                for (Map.Entry<String, Integer> entry
+                        : fileDistances.entrySet()) {
+                    dependentDistances.merge(
+                            entry.getKey(), entry.getValue(), Math::min
+                    );
+                    maxImpactDepth = Math.max(
+                            maxImpactDepth, entry.getValue()
+                    );
+                }
+
+                if (Boolean.TRUE.equals(rawCycle)) {
+                    changedFilesInCycles.add(path);
+                }
+
                 int impactCount =
                         directDependents.size()
                                 + transitiveDependents.size();
@@ -472,6 +632,21 @@ public class ChangeRiskAnalysisService {
                         transitiveDependents
                 );
                 fileResult.put("impactCount", impactCount);
+
+                if (validDistances) {
+                    fileResult.put("dependentDistances", fileDistances);
+                    fileResult.put(
+                            "maxImpactDepth",
+                            fileDistances.values().stream()
+                                    .mapToInt(Integer::intValue)
+                                    .max()
+                                    .orElse(0)
+                    );
+                }
+
+                if (rawCycle instanceof Boolean) {
+                    fileResult.put("participatesInCycle", rawCycle);
+                }
 
                 impactedFiles.add(fileResult);
             }
@@ -499,6 +674,36 @@ public class ChangeRiskAnalysisService {
                     allTransitiveDependents.size()
             );
 
+            Set<String> outsideChangeSet =
+                    new java.util.TreeSet<>(affectedFiles);
+
+            outsideChangeSet.removeAll(changedPaths);
+
+            result.put("uniqueAffectedFileCount", affectedFiles.size());
+            result.put("affectedFiles", new ArrayList<>(affectedFiles));
+            result.put(
+                    "affectedFilesOutsideChangeSet",
+                    new ArrayList<>(outsideChangeSet)
+            );
+            result.put(
+                    "affectedFilesOutsideChangeSetCount",
+                    outsideChangeSet.size()
+            );
+            result.put("dependentDistances", dependentDistances);
+            result.put("maxImpactDepth", maxImpactDepth);
+            result.put(
+                    "changedFilesInCycles",
+                    new ArrayList<>(changedFilesInCycles)
+            );
+            result.put(
+                    "advancedMetricsComplete",
+                    advancedMetricsComplete
+            );
+            result.put(
+                    "impactScope",
+                    "BASE_REFERENCE_STATIC_DEPENDENCIES"
+            );
+
             result.put("files", impactedFiles);
 
             for (String coverageField : List.of(
@@ -518,6 +723,34 @@ public class ChangeRiskAnalysisService {
                     dependencyResult.get("truncated")
             );
             result.put("note", dependencyResult.get("note"));
+
+            for (String field : List.of(
+                    "blobBudgetExhausted",
+                    "blobRetrievalStopReason",
+                    "blobRequestCount",
+                    "unresolvedImportCount"
+            )) {
+                if (dependencyResult.containsKey(field)) {
+                    result.put(field, dependencyResult.get(field));
+                }
+            }
+
+            boolean graphCoverageComplete =
+                    !treeTruncated
+                    && dependencyResult.get("skippedFileCount")
+                            instanceof Number skipped
+                    && skipped.longValue() == 0
+                    && dependencyResult.get("unresolvedImportCount")
+                            instanceof Number unresolved
+                    && unresolved.longValue() == 0
+                    && !Boolean.TRUE.equals(
+                            dependencyResult.get("blobBudgetExhausted")
+                    );
+
+            result.put(
+                    "graphCoverageComplete",
+                    graphCoverageComplete
+            );
 
         } catch (ResponseStatusException ex) {
             result.put(

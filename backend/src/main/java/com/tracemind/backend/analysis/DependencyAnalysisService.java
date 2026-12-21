@@ -392,6 +392,12 @@ public class DependencyAnalysisService {
             frontier.add(changedFile);
 
             boolean firstLevel = true;
+            int depth = 1;
+            int maxImpactDepth = 0;
+            boolean participatesInCycle = false;
+
+            Map<String, Integer> dependentDistances =
+                    new java.util.TreeMap<>();
 
             while (!frontier.isEmpty()) {
                 List<String> nextLevel = new ArrayList<>();
@@ -400,9 +406,16 @@ public class DependencyAnalysisService {
                     for (String dependent :
                             reverseGraph.getOrDefault(current, Set.of())) {
 
+                        if (changedFile.equals(dependent)) {
+                            participatesInCycle = true;
+                        }
+
                         if (!visited.add(dependent)) {
                             continue;
                         }
+
+                        dependentDistances.put(dependent, depth);
+                        maxImpactDepth = Math.max(maxImpactDepth, depth);
 
                         nextLevel.add(dependent);
 
@@ -416,6 +429,7 @@ public class DependencyAnalysisService {
 
                 frontier = nextLevel;
                 firstLevel = false;
+                depth++;
             }
 
             directDependents.sort(String::compareTo);
@@ -428,6 +442,10 @@ public class DependencyAnalysisService {
                     "impactCount",
                     directDependents.size() + transitiveDependents.size()
             );
+
+            fileImpact.put("dependentDistances", dependentDistances);
+            fileImpact.put("maxImpactDepth", maxImpactDepth);
+            fileImpact.put("participatesInCycle", participatesInCycle);
 
             impactAnalysis.put(changedFile, fileImpact);
         }

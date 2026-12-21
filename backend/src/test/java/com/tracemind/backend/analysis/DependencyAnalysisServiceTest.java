@@ -1249,6 +1249,12 @@ class DependencyAnalysisServiceTest {
         );
 
         assertEquals(2, repositoryImpact.get("impactCount"));
+        assertEquals(
+                Map.of("src/Service.ts", 1, "src/App.tsx", 2),
+                repositoryImpact.get("dependentDistances")
+        );
+        assertEquals(2, repositoryImpact.get("maxImpactDepth"));
+        assertEquals(false, repositoryImpact.get("participatesInCycle"));
 
         fixture.server().verify();
     }
@@ -1364,6 +1370,16 @@ class DependencyAnalysisServiceTest {
                 transitiveDependents
         );
         assertEquals(3, repositoryImpact.get("impactCount"));
+        assertEquals(
+                Map.of(
+                        "src/ServiceA.ts", 1,
+                        "src/ServiceB.ts", 1,
+                        "src/App.ts", 2
+                ),
+                repositoryImpact.get("dependentDistances")
+        );
+        assertEquals(2, repositoryImpact.get("maxImpactDepth"));
+        assertEquals(false, repositoryImpact.get("participatesInCycle"));
 
         fixture.server().verify();
     }
@@ -1987,6 +2003,120 @@ class DependencyAnalysisServiceTest {
         var analyzedFiles = (java.util.List<String>) result.get("analyzedFiles");
 
         assertEquals(java.util.List.of("src/valid.ts"), analyzedFiles);
+
+        fixture.server().verify();
+    }
+
+
+    @Test
+    void detectsCyclesAndPreservesShortestImpactDistances() {
+        Fixture fixture = createFixture();
+
+        expectJson(fixture.server(), "/repos/acme/demo", """
+                {"full_name":"acme/demo","default_branch":"main"}
+                """);
+
+        expectJson(
+                fixture.server(),
+                "/repos/acme/demo/git/trees/main?recursive=1",
+                """
+                {
+                  "truncated": false,
+                  "tree": [
+                    {"path":"src/A.ts","type":"blob","sha":"a","size":100},
+                    {"path":"src/B.ts","type":"blob","sha":"b","size":100},
+                    {"path":"src/C.ts","type":"blob","sha":"c","size":100},
+                    {"path":"src/D.ts","type":"blob","sha":"d","size":100},
+                    {"path":"src/E.ts","type":"blob","sha":"e","size":100}
+                  ]
+                }
+                """
+        );
+
+        expectJson(fixture.server(),
+                "/repos/acme/demo/git/blobs/a",
+                blobJson("""
+                        import { b } from "./B";
+                        export const a = () => b();
+                        """));
+
+        expectJson(fixture.server(),
+                "/repos/acme/demo/git/blobs/b",
+                blobJson("""
+                        import { a } from "./A";
+                        export const b = () => a();
+                        """));
+
+        expectJson(fixture.server(),
+                "/repos/acme/demo/git/blobs/c",
+                blobJson("""
+                        import { a } from "./A";
+                        import { b } from "./B";
+                        export const c = () => a() + b();
+                        """));
+
+        expectJson(fixture.server(),
+                "/repos/acme/demo/git/blobs/d",
+                blobJson("""
+                        import React from "react";
+                        export const d = React;
+                        """));
+
+        expectJson(fixture.server(),
+                "/repos/acme/demo/git/blobs/e",
+                blobJson("""
+                        import { c } from "./C";
+                        export const e = () => c();
+                        """));
+
+        Map<String, Object> result =
+                fixture.service().analyze("acme", "demo");
+
+        Map<?, ?> impacts =
+                (Map<?, ?>) result.get("impactAnalysis");
+
+        Map<?, ?> a = (Map<?, ?>) impacts.get("src/A.ts");
+        Map<?, ?> b = (Map<?, ?>) impacts.get("src/B.ts");
+        Map<?, ?> c = (Map<?, ?>) impacts.get("src/C.ts");
+        Map<?, ?> d = (Map<?, ?>) impacts.get("src/D.ts");
+        Map<?, ?> e = (Map<?, ?>) impacts.get("src/E.ts");
+
+        assertEquals(true, a.get("participatesInCycle"));
+        assertEquals(true, b.get("participatesInCycle"));
+        assertEquals(false, c.get("participatesInCycle"));
+        assertEquals(false, d.get("participatesInCycle"));
+        assertEquals(false, e.get("participatesInCycle"));
+
+        assertEquals(
+                List.of("src/B.ts", "src/C.ts"),
+                a.get("directDependents")
+        );
+        assertEquals(
+                List.of("src/E.ts"),
+                a.get("transitiveDependents")
+        );
+        assertEquals(
+                Map.of("src/B.ts", 1, "src/C.ts", 1, "src/E.ts", 2),
+                a.get("dependentDistances")
+        );
+        assertEquals(3, a.get("impactCount"));
+        assertEquals(2, a.get("maxImpactDepth"));
+
+        assertEquals(
+                Map.of("src/A.ts", 1, "src/C.ts", 1, "src/E.ts", 2),
+                b.get("dependentDistances")
+        );
+
+        assertEquals(
+                Map.of("src/E.ts", 1),
+                c.get("dependentDistances")
+        );
+
+        for (Map<?, ?> isolated : List.of(d, e)) {
+            assertEquals(Map.of(), isolated.get("dependentDistances"));
+            assertEquals(0, isolated.get("maxImpactDepth"));
+            assertEquals(0, isolated.get("impactCount"));
+        }
 
         fixture.server().verify();
     }

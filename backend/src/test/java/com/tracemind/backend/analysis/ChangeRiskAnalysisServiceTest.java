@@ -646,6 +646,9 @@ class ChangeRiskAnalysisServiceTest {
         assertEquals(150, impact.get("sourceFileCount"));
         assertEquals(100, impact.get("analyzedFileCount"));
         assertEquals(50, impact.get("skippedFileCount"));
+        assertEquals(2, impact.get("uniqueAffectedFileCount"));
+        assertEquals(2, impact.get("affectedFilesOutsideChangeSetCount"));
+        assertEquals(false, impact.get("advancedMetricsComplete"));
         assertEquals(false, impact.get("truncated"));
 
         @SuppressWarnings("unchecked")
@@ -1028,6 +1031,126 @@ class ChangeRiskAnalysisServiceTest {
         assertEquals(
                 List.of("src/ReportService.java"),
                 impactedFiles.get(0).get("transitiveDependents"));
+
+        fixture.server().verify();
+    }
+
+
+    @Test
+    void aggregatesUniqueImpactAcrossRenamedAndModifiedFiles() {
+        String a = "src/A.ts";
+        String b = "src/B.ts";
+        String c = "src/C.ts";
+        String d = "src/D.ts";
+        String renamed = "src/NewA.ts";
+
+        Fixture fixture = createFixture(Map.of(
+                "analyzedRef", "main",
+                "sourceFiles", List.of(a, b, c, d),
+                "analyzedFiles", List.of(a, b, c, d),
+                "truncated", false,
+                "sourceFileCount", 4,
+                "analyzedFileCount", 4,
+                "skippedFileCount", 0,
+                "impactAnalysis", Map.of(
+                        a, Map.of(
+                                "directDependents", List.of(b),
+                                "transitiveDependents", List.of(c, d),
+                                "dependentDistances", Map.of(
+                                        b, 1, c, 2, d, 3
+                                ),
+                                "maxImpactDepth", 3,
+                                "participatesInCycle", true
+                        ),
+                        b, Map.of(
+                                "directDependents", List.of(a, c),
+                                "transitiveDependents", List.of(d),
+                                "dependentDistances", Map.of(
+                                        a, 1, c, 1, d, 2
+                                ),
+                                "maxImpactDepth", 2,
+                                "participatesInCycle", true
+                        )
+                )
+        ));
+
+        fixture.server().expect(requestTo(
+                "https://api.github.com/repos/acme/demo/compare/main...feature"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "status": "ahead",
+                          "files": [
+                            {
+                              "filename": "src/NewA.ts",
+                              "previous_filename": "src/A.ts",
+                              "status": "renamed",
+                              "additions": 0,
+                              "deletions": 0,
+                              "changes": 0
+                            },
+                            {
+                              "filename": "src/B.ts",
+                              "status": "modified",
+                              "additions": 2,
+                              "deletions": 1,
+                              "changes": 3
+                            }
+                          ]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        Map<String, Object> result =
+                fixture.service().analyze(
+                        "acme", "demo", "main", "feature"
+                );
+
+        Map<String, Object> impact = getDependencyImpact(result);
+
+        assertEquals("AVAILABLE", impact.get("status"));
+        assertEquals(3, impact.get("totalDirectDependents"));
+        assertEquals(2, impact.get("totalTransitiveDependents"));
+
+        assertEquals(4, impact.get("uniqueAffectedFileCount"));
+        assertEquals(
+                List.of(a, b, c, d),
+                impact.get("affectedFiles")
+        );
+        assertEquals(
+                List.of(c, d),
+                impact.get("affectedFilesOutsideChangeSet")
+        );
+        assertEquals(
+                2, impact.get("affectedFilesOutsideChangeSetCount")
+        );
+
+        assertEquals(
+                Map.of(a, 1, b, 1, c, 1, d, 2),
+                impact.get("dependentDistances")
+        );
+
+        assertEquals(3, impact.get("maxImpactDepth"));
+        assertEquals(
+                List.of(b, renamed),
+                impact.get("changedFilesInCycles")
+        );
+        assertEquals(true, impact.get("advancedMetricsComplete"));
+        assertEquals(
+                "BASE_REFERENCE_STATIC_DEPENDENCIES",
+                impact.get("impactScope")
+        );
+
+        List<?> files = (List<?>) impact.get("files");
+        Map<?, ?> first = (Map<?, ?>) files.get(0);
+
+        assertEquals(renamed, first.get("file"));
+        assertEquals(a, first.get("baseFile"));
+        assertEquals(
+                Map.of(b, 1, c, 2, d, 3),
+                first.get("dependentDistances")
+        );
+        assertEquals(3, first.get("maxImpactDepth"));
+        assertEquals(true, first.get("participatesInCycle"));
 
         fixture.server().verify();
     }
