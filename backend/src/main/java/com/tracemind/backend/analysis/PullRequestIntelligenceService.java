@@ -13,19 +13,29 @@ public class PullRequestIntelligenceService {
     private final PullRequestEvidenceService evidenceService;
     private final ChangeRiskAnalysisService changeRiskService;
     private final RepositorySnapshotFactory snapshotFactory;
+    private final PullRequestReviewService reviewService;
 
     public PullRequestIntelligenceService(
             PullRequestEvidenceService evidenceService,
             ChangeRiskAnalysisService changeRiskService,
-            RepositorySnapshotFactory snapshotFactory) {
+            RepositorySnapshotFactory snapshotFactory,
+            PullRequestReviewService reviewService) {
 
         this.evidenceService = evidenceService;
         this.changeRiskService = changeRiskService;
         this.snapshotFactory = snapshotFactory;
+        this.reviewService = reviewService;
     }
 
     public Map<String, Object> analyze(
             String owner, String repo, int number) {
+
+        return analyze(owner, repo, number, false);
+    }
+
+    public Map<String, Object> analyze(
+            String owner, String repo, int number,
+            boolean includeAiReview) {
 
         PullRequestEvidenceService.Evidence evidence =
                 evidenceService.collect(owner, repo, number);
@@ -158,6 +168,9 @@ public class PullRequestIntelligenceService {
         result.put("changeRisk", riskReport);
         result.put("testImpact", testImpact);
         result.put("limitations", limitations);
+
+        result.put("review",
+                reviewService.review(result, includeAiReview));
 
         return result;
     }

@@ -13,6 +13,9 @@ import static org.mockito.Mockito.*;
 
 class PullRequestIntelligenceServiceTest {
 
+    private AiPullRequestReviewerService aiReviewer;
+
+
     private static final String BASE = "a".repeat(40);
     private static final String HEAD = "b".repeat(40);
 
@@ -27,10 +30,15 @@ class PullRequestIntelligenceServiceTest {
         riskService = mock(ChangeRiskAnalysisService.class);
         snapshotFactory = mock(RepositorySnapshotFactory.class);
 
+        aiReviewer = mock(AiPullRequestReviewerService.class);
+
         service = new PullRequestIntelligenceService(
                 evidenceService,
                 riskService,
-                snapshotFactory
+                snapshotFactory,
+                new PullRequestReviewService(
+                        new PullRequestReviewEvidenceCatalog(),
+                        aiReviewer)
         );
     }
 
@@ -324,4 +332,60 @@ class PullRequestIntelligenceServiceTest {
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
     }
+
+    @Test
+    void includesDeterministicReviewByDefault() {
+
+        prepare(true, true);
+
+        var result = service.analyze("acme", "demo", 7);
+
+        var review = (Map<?, ?>) result.get("review");
+
+        assertNotNull(review);
+        assertEquals("DETERMINISTIC",
+                review.get("analysisMode"));
+
+        var ai = (Map<?, ?>) review.get("aiAnalysis");
+
+        assertEquals("NOT_REQUESTED", ai.get("status"));
+
+        verifyNoInteractions(aiReviewer);
+    }
+
+    @Test
+    void controllerForwardsAiReviewOption() {
+
+        prepare(true, true);
+
+        when(aiReviewer.analyze(
+                org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(
+                    new AiPullRequestReviewerService.AnalysisResult(
+                            "FAILED", List.of(), 0, 0));
+
+        var controller =
+                new PullRequestIntelligenceController(service);
+
+        var response =
+                controller.analyze("acme", "demo", 7, true);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+
+        var review = (Map<?, ?>)
+                response.getBody().get("review");
+
+        assertNotNull(review);
+
+        var ai = (Map<?, ?>) review.get("aiAnalysis");
+
+        assertEquals("FAILED", ai.get("status"));
+
+        assertEquals("DETERMINISTIC",
+                review.get("analysisMode"));
+
+        verify(aiReviewer).analyze(
+                org.mockito.ArgumentMatchers.anyList());
+    }
+
 }
