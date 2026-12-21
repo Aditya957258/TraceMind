@@ -14,17 +14,23 @@ public class PullRequestIntelligenceService {
     private final ChangeRiskAnalysisService changeRiskService;
     private final RepositorySnapshotFactory snapshotFactory;
     private final PullRequestReviewService reviewService;
+    private final PullRequestCheckEvidenceService checkEvidenceService;
+    private final MergeReadinessService mergeReadinessService;
 
     public PullRequestIntelligenceService(
             PullRequestEvidenceService evidenceService,
             ChangeRiskAnalysisService changeRiskService,
             RepositorySnapshotFactory snapshotFactory,
-            PullRequestReviewService reviewService) {
+            PullRequestReviewService reviewService,
+            PullRequestCheckEvidenceService checkEvidenceService,
+            MergeReadinessService mergeReadinessService) {
 
         this.evidenceService = evidenceService;
         this.changeRiskService = changeRiskService;
         this.snapshotFactory = snapshotFactory;
         this.reviewService = reviewService;
+        this.checkEvidenceService = checkEvidenceService;
+        this.mergeReadinessService = mergeReadinessService;
     }
 
     public Map<String, Object> analyze(
@@ -39,6 +45,10 @@ public class PullRequestIntelligenceService {
 
         PullRequestEvidenceService.Evidence evidence =
                 evidenceService.collect(owner, repo, number);
+
+        Map<String, Object> ciChecks =
+                checkEvidenceService.collect(
+                        owner, repo, evidence.headSha());
 
         Map<String, Object> changeRisk =
                 changeRiskService.analyzePublicEvidence(
@@ -87,6 +97,12 @@ public class PullRequestIntelligenceService {
         pullRequest.put("title", evidence.title());
         pullRequest.put("state", evidence.state());
         pullRequest.put("draft", evidence.draft());
+        pullRequest.put("draftStatusKnown",
+                evidence.draftStatusKnown());
+        pullRequest.put("merged", evidence.merged());
+        pullRequest.put("mergeable", evidence.mergeable());
+        pullRequest.put("mergeableState",
+                evidence.mergeableState());
         pullRequest.put("baseSha", evidence.baseSha());
         pullRequest.put("headSha", evidence.headSha());
 
@@ -171,6 +187,11 @@ public class PullRequestIntelligenceService {
 
         result.put("review",
                 reviewService.review(result, includeAiReview));
+
+        result.put("ciChecks", ciChecks);
+
+        result.put("mergeReadiness",
+                mergeReadinessService.assess(result, ciChecks));
 
         return result;
     }

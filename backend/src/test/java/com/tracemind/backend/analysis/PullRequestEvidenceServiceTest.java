@@ -352,4 +352,99 @@ class PullRequestEvidenceServiceTest {
 
         assertStatus(fixture, HttpStatus.BAD_GATEWAY);
     }
+
+    @Test
+    void collectsMergeMetadataWithoutAdditionalRequests() {
+
+        Fixture fixture = fixture();
+
+        String json = metadata(0, HEAD).replace(
+                "\"draft\":false,",
+                "\"draft\":false,"
+                + "\"merged\":false,"
+                + "\"mergeable\":true,"
+                + "\"mergeable_state\":\"clean\",");
+
+        publicRepository(fixture);
+        expect(fixture, PR, json);
+        expect(fixture, PR, json);
+
+        var evidence = collect(fixture);
+
+        assertEquals(Boolean.FALSE, evidence.merged());
+        assertEquals(Boolean.TRUE, evidence.mergeable());
+        assertEquals("clean", evidence.mergeableState());
+        assertTrue(evidence.draftStatusKnown());
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void preservesUnknownMergeability() {
+
+        Fixture fixture = fixture();
+
+        String json = metadata(0, HEAD).replace(
+                "\"draft\":false,",
+                "\"draft\":false,"
+                + "\"merged\":false,"
+                + "\"mergeable\":null,"
+                + "\"mergeable_state\":\"unknown\",");
+
+        publicRepository(fixture);
+        expect(fixture, PR, json);
+        expect(fixture, PR, json);
+
+        var evidence = collect(fixture);
+
+        assertNull(evidence.mergeable());
+        assertEquals("unknown", evidence.mergeableState());
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void preservesMissingMergeMetadataAsUnknown() {
+
+        Fixture fixture = fixture();
+
+        publicRepository(fixture);
+        expect(fixture, PR, metadata(0, HEAD));
+        expect(fixture, PR, metadata(0, HEAD));
+
+        var evidence = collect(fixture);
+
+        assertNull(evidence.merged());
+        assertNull(evidence.mergeable());
+        assertNull(evidence.mergeableState());
+
+        fixture.server().verify();
+    }
+
+    @Test
+    void rejectsMalformedOptionalMetadataAsUnknown() {
+
+        Fixture fixture = fixture();
+
+        String json = metadata(0, HEAD).replace(
+                "\"draft\":false,",
+                "\"draft\":\"false\","
+                + "\"merged\":\"false\","
+                + "\"mergeable\":\"true\","
+                + "\"mergeable_state\":\"invalid\",");
+
+        publicRepository(fixture);
+        expect(fixture, PR, json);
+        expect(fixture, PR, json);
+
+        var evidence = collect(fixture);
+
+        assertNull(evidence.merged());
+        assertNull(evidence.mergeable());
+        assertNull(evidence.mergeableState());
+        assertFalse(evidence.draftStatusKnown());
+
+        fixture.server().verify();
+    }
+
 }

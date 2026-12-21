@@ -31,7 +31,31 @@ public class PullRequestEvidenceService {
             String headSha,
             int reportedChangedFileCount,
             List<Map<?, ?>> files,
-            boolean fileCoverageComplete) {}
+            boolean fileCoverageComplete,
+            Boolean merged,
+            Boolean mergeable,
+            String mergeableState,
+            boolean draftStatusKnown) {
+
+        Evidence(
+                String repository,
+                int number,
+                String title,
+                String state,
+                boolean draft,
+                String baseSha,
+                String headSha,
+                int reportedChangedFileCount,
+                List<Map<?, ?>> files,
+                boolean fileCoverageComplete) {
+
+            this(repository, number, title, state, draft,
+                    baseSha, headSha,
+                    reportedChangedFileCount, files,
+                    fileCoverageComplete,
+                    null, null, null, true);
+        }
+    }
 
     public PullRequestEvidenceService() {
         this(RepositorySnapshotFactory.publicGitHubClient());
@@ -132,7 +156,11 @@ public class PullRequestEvidenceService {
                     headSha,
                     reportedCount,
                     List.copyOf(files),
-                    files.size() == reportedCount
+                    files.size() == reportedCount,
+                    optionalBoolean(after, "merged"),
+                    optionalBoolean(after, "mergeable"),
+                    optionalMergeableState(after),
+                    after.get("draft") instanceof Boolean
             );
 
         } catch (RestClientResponseException ex) {
@@ -214,6 +242,31 @@ public class PullRequestEvidenceService {
         }
 
         return count;
+    }
+
+    private Boolean optionalBoolean(
+            Map<?, ?> data, String key) {
+
+        return data.get(key) instanceof Boolean value
+                ? value : null;
+    }
+
+    private String optionalMergeableState(Map<?, ?> data) {
+
+        if (!(data.get("mergeable_state") instanceof String state)) {
+            return null;
+        }
+
+        return Set.of(
+                "clean",
+                "dirty",
+                "blocked",
+                "behind",
+                "unstable",
+                "draft",
+                "unknown",
+                "has_hooks"
+        ).contains(state) ? state : null;
     }
 
     private String requiredString(Map<?, ?> data, String key) {

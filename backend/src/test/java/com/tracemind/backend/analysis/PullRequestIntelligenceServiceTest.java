@@ -14,6 +14,7 @@ import static org.mockito.Mockito.*;
 class PullRequestIntelligenceServiceTest {
 
     private AiPullRequestReviewerService aiReviewer;
+    private PullRequestCheckEvidenceService checkEvidenceService;
 
 
     private static final String BASE = "a".repeat(40);
@@ -31,6 +32,8 @@ class PullRequestIntelligenceServiceTest {
         snapshotFactory = mock(RepositorySnapshotFactory.class);
 
         aiReviewer = mock(AiPullRequestReviewerService.class);
+        checkEvidenceService =
+                mock(PullRequestCheckEvidenceService.class);
 
         service = new PullRequestIntelligenceService(
                 evidenceService,
@@ -38,7 +41,9 @@ class PullRequestIntelligenceServiceTest {
                 snapshotFactory,
                 new PullRequestReviewService(
                         new PullRequestReviewEvidenceCatalog(),
-                        aiReviewer)
+                        aiReviewer),
+                checkEvidenceService,
+                new MergeReadinessService()
         );
     }
 
@@ -61,7 +66,11 @@ class PullRequestIntelligenceServiceTest {
                 HEAD,
                 complete ? 1 : 350,
                 files,
-                complete
+                complete,
+                false,
+                true,
+                "clean",
+                true
         );
     }
 
@@ -74,6 +83,12 @@ class PullRequestIntelligenceServiceTest {
         when(evidenceService.collect("acme", "demo", 7))
                 .thenReturn(evidence);
 
+        when(checkEvidenceService.collect("acme", "demo", HEAD))
+                .thenReturn(Map.of(
+                        "headSha", HEAD,
+                        "status", "PASSED",
+                        "coverageComplete", true));
+
         when(riskService.analyzePublicEvidence(
                 "acme",
                 "demo",
@@ -85,13 +100,16 @@ class PullRequestIntelligenceServiceTest {
         )).thenReturn(Map.of(
                 "riskScore", 10,
                 "riskLevel", "LOW",
+                "findings", List.of(),
+                "aiAnalysis", Map.of("status", "COMPLETED"),
                 "changedFileCount", 1,
                 "patchCoverage", Map.of(
                         "status", "COMPLETE"
                 ),
                 "dependencyImpact", Map.of(
                         "status", "AVAILABLE",
-                        "graphCoverageComplete", graphComplete
+                        "graphCoverageComplete", graphComplete,
+                        "changedFileCoverageComplete", true
                 ),
                 "testImpact", Map.of(
                         "status",
@@ -227,6 +245,7 @@ class PullRequestIntelligenceServiceTest {
 
         verifyNoInteractions(riskService);
         verifyNoInteractions(snapshotFactory);
+        verifyNoInteractions(checkEvidenceService);
     }
 
     @Test
@@ -386,6 +405,118 @@ class PullRequestIntelligenceServiceTest {
 
         verify(aiReviewer).analyze(
                 org.mockito.ArgumentMatchers.anyList());
+    }
+
+
+    @Test
+    void exposesMergeMetadataAndReadiness() {
+
+        prepare(true, true);
+
+        var result = service.analyze("acme", "demo", 7);
+
+        var pr = (Map<?, ?>) result.get("pullRequest");
+        var ci = (Map<?, ?>) result.get("ciChecks");
+        var readiness = (Map<?, ?>) result.get("mergeReadiness");
+
+        assertEquals(false, pr.get("merged"));
+        assertEquals(true, pr.get("mergeable"));
+        assertEquals("clean", pr.get("mergeableState"));
+        assertEquals(true, pr.get("draftStatusKnown"));
+
+        assertEquals(HEAD, ci.get("headSha"));
+        assertEquals("PASSED", ci.get("status"));
+
+        assertEquals("READY_FOR_REVIEW",
+                readiness.get("status"));
+
+        assertEquals(true, readiness.get("advisoryOnly"));
+        assertEquals(false, readiness.get("approvalsVerified"));
+
+        verify(checkEvidenceService)
+                .collect("acme", "demo", HEAD);
+
+        verifyNoMoreInteractions(checkEvidenceService);
+    }
+
+    @Test
+    void failedCiChecksBlockReadiness() {
+
+        prepare(true, true);
+
+        when(checkEvidenceService.collect("acme", "demo", HEAD))
+                .thenReturn(Map.of(
+                        "headSha", HEAD,
+                        "status", "FAILED",
+                        "coverageComplete", true));
+
+        var result = service.analyze("acme", "demo", 7);
+
+        var readiness = (Map<?, ?>) result.get("mergeReadiness");
+
+        assertEquals("BLOCKED", readiness.get("status"));
+        assertTrue(readiness.get("blockers").toString()
+                .contains("CI_FAILED"));
+    }
+
+    @Test
+    void unavailableCiDoesNotDiscardExistingAnalysis() {
+
+        prepare(true, true);
+
+        when(checkEvidenceService.collect("acme", "demo", HEAD))
+                .thenReturn(Map.of(
+                        "headSha", HEAD,
+                        "status", "UNAVAILABLE",
+                        "coverageComplete", false));
+
+        var result = service.analyze("acme", "demo", 7);
+
+        assertNotNull(result.get("changeRisk"));
+        assertNotNull(result.get("testImpact"));
+        assertNotNull(result.get("review"));
+
+        var readiness = (Map<?, ?>) result.get("mergeReadiness");
+
+        assertEquals("INSUFFICIENT_EVIDENCE",
+                readiness.get("status"));
+    }
+
+    @Test
+    void incompleteFileCoveragePreventsReadiness() {
+
+        prepare(false, true);
+
+        var result = service.analyze("acme", "demo", 7);
+
+        var readiness = (Map<?, ?>) result.get("mergeReadiness");
+
+        assertEquals("INSUFFICIENT_EVIDENCE",
+                readiness.get("status"));
+
+        assertTrue(readiness.get("evidenceGaps").toString()
+                .contains("FILE_COVERAGE_INCOMPLETE"));
+    }
+
+    @Test
+    void staleCiEvidencePreventsReadiness() {
+
+        prepare(true, true);
+
+        when(checkEvidenceService.collect("acme", "demo", HEAD))
+                .thenReturn(Map.of(
+                        "headSha", BASE,
+                        "status", "PASSED",
+                        "coverageComplete", true));
+
+        var result = service.analyze("acme", "demo", 7);
+
+        var readiness = (Map<?, ?>) result.get("mergeReadiness");
+
+        assertEquals("INSUFFICIENT_EVIDENCE",
+                readiness.get("status"));
+
+        assertEquals(false, readiness.get("ciHeadVerified"));
     }
 
 }
