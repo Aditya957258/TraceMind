@@ -84,6 +84,20 @@ class PullRequestIntelligenceServiceTest {
                 "dependencyImpact", Map.of(
                         "status", "AVAILABLE",
                         "graphCoverageComplete", graphComplete
+                ),
+                "testImpact", Map.of(
+                        "status",
+                        graphComplete ? "AVAILABLE" : "PARTIAL",
+                        "candidateTestCount", 1,
+                        "recommendedTestCount", 1,
+                        "changedFileCoverageComplete", true,
+                        "recommendedTests", List.of(Map.of(
+                                "file", "src/App.test.ts",
+                                "priority", 4,
+                                "reasons", List.of("NAMING_MATCH"),
+                                "relatedChangedFiles",
+                                List.of("src/App.ts")
+                        ))
                 )
         ));
     }
@@ -205,6 +219,66 @@ class PullRequestIntelligenceServiceTest {
 
         verifyNoInteractions(riskService);
         verifyNoInteractions(snapshotFactory);
+    }
+
+    @Test
+    void exposesTestImpactAtReportLevel() {
+        prepare(true, true);
+
+        var result = service.analyze("acme", "demo", 7);
+
+        Map<?, ?> testImpact =
+                (Map<?, ?>) result.get("testImpact");
+
+        assertEquals("AVAILABLE", testImpact.get("status"));
+        assertEquals(1, testImpact.get("recommendedTestCount"));
+        assertEquals(true,
+                testImpact.get("changedFileCoverageComplete"));
+
+        List<?> tests =
+                (List<?>) testImpact.get("recommendedTests");
+
+        Map<?, ?> test = (Map<?, ?>) tests.getFirst();
+
+        assertEquals("src/App.test.ts", test.get("file"));
+
+        Map<?, ?> risk =
+                (Map<?, ?>) result.get("changeRisk");
+
+        assertFalse(risk.containsKey("testImpact"));
+    }
+
+    @Test
+    void marksTestImpactPartialWhenChangedFilesAreIncomplete() {
+        prepare(false, true);
+
+        var result = service.analyze("acme", "demo", 7);
+
+        Map<?, ?> impact =
+                (Map<?, ?>) result.get("testImpact");
+
+        assertEquals("PARTIAL", impact.get("status"));
+        assertEquals(false,
+                impact.get("changedFileCoverageComplete"));
+
+        assertEquals(1, impact.get("recommendedTestCount"));
+
+        assertTrue(result.get("limitations").toString()
+                .contains("Test impact evidence is incomplete"));
+    }
+
+    @Test
+    void preservesPartialTestImpactFromDependencyAnalysis() {
+        prepare(true, false);
+
+        var result = service.analyze("acme", "demo", 7);
+
+        Map<?, ?> impact =
+                (Map<?, ?>) result.get("testImpact");
+
+        assertEquals("PARTIAL", impact.get("status"));
+        assertEquals(true,
+                impact.get("changedFileCoverageComplete"));
     }
 
     @Test

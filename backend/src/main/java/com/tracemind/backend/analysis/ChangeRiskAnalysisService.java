@@ -202,12 +202,24 @@ public class ChangeRiskAnalysisService {
             List<?> files,
             RepositorySnapshotFactory snapshotFactory) {
 
-        return analyzeEvidence(
+        List<String> discoveredTests = new ArrayList<>();
+        boolean[] inventoryComplete = {false};
+
+        Map<String, Object> result = analyzeEvidence(
                 owner, repo, base, head,
                 comparisonStatus, files,
                 () -> {
                     RepositorySnapshot snapshot =
                             snapshotFactory.create(owner, repo, base);
+
+                    discoveredTests.addAll(
+                            new TestFileDiscoveryService()
+                                    .discover(snapshot)
+                    );
+
+                    inventoryComplete[0] =
+                            Boolean.FALSE.equals(
+                                    snapshot.tree().get("truncated"));
 
                     Map<String, Object> dependencies =
                             new LinkedHashMap<>(
@@ -233,6 +245,46 @@ public class ChangeRiskAnalysisService {
                     return dependencies;
                 }
         );
+
+        List<Map<String, Object>> testChanges = new ArrayList<>();
+
+        for (Object item : files) {
+            if (!(item instanceof Map<?, ?> file)
+                    || !(file.get("filename") instanceof String path)) {
+                continue;
+            }
+
+            Map<String, Object> change = new LinkedHashMap<>();
+
+            change.put("file", path);
+            change.put("status", file.get("status"));
+
+            if ("renamed".equals(file.get("status"))
+                    && file.get("previous_filename")
+                            instanceof String previous) {
+                change.put("baseFile", previous);
+            }
+
+            testChanges.add(change);
+        }
+
+        Map<?, ?> impact =
+                result.get("dependencyImpact") instanceof Map<?, ?> map
+                        ? map : Map.of();
+
+        // The PR service applies the actual changed-file coverage flag.
+        result.put("testImpact",
+                new TestImpactAnalysisService(
+                        new TestFileDiscoveryService())
+                        .analyze(
+                                discoveredTests,
+                                testChanges,
+                                impact,
+                                inventoryComplete[0],
+                                true
+                        ));
+
+        return result;
     }
 
     private Map<String, Object> analyzeEvidence(

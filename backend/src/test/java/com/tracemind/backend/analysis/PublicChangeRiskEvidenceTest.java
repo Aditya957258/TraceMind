@@ -137,6 +137,123 @@ class PublicChangeRiskEvidenceTest {
     }
 
     @Test
+    void recommendsTestsFromSharedRepositorySnapshot() {
+        Fixture fixture = fixture();
+
+        publicRepository(fixture);
+
+        expect(
+                fixture,
+                REPO + "/git/trees/" + BASE + "?recursive=1",
+                """
+                {
+                  "truncated": false,
+                  "tree": [
+                    {
+                      "path": "src/App.ts",
+                      "type": "blob",
+                      "sha": "app-source",
+                      "size": 100
+                    },
+                    {
+                      "path": "src/App.test.ts",
+                      "type": "blob",
+                      "sha": "app-test",
+                      "size": 100
+                    }
+                  ]
+                }
+                """
+        );
+
+        expectBlob(
+                fixture,
+                "app-test",
+                "import { app } from './App';\n"
+                + "export const result = app();"
+        );
+
+        expectBlob(
+                fixture,
+                "app-source",
+                "export function app() { return true; }"
+        );
+
+        Map<String, Object> result =
+                fixture.service().analyzePublicEvidence(
+                        "acme",
+                        "demo",
+                        BASE,
+                        HEAD,
+                        "PULL_REQUEST",
+                        List.of(Map.of(
+                                "filename", "src/App.ts",
+                                "status", "modified",
+                                "additions", 1,
+                                "deletions", 0,
+                                "changes", 1
+                        )),
+                        fixture.snapshotFactory()
+                );
+
+        Map<?, ?> impact =
+                (Map<?, ?>) result.get("testImpact");
+
+        assertNotNull(impact);
+
+        assertEquals("AVAILABLE", impact.get("status"));
+        assertEquals(1, impact.get("candidateTestCount"));
+        assertEquals(1, impact.get("recommendedTestCount"));
+
+        List<?> tests =
+                (List<?>) impact.get("recommendedTests");
+
+        Map<?, ?> recommendation =
+                (Map<?, ?>) tests.getFirst();
+
+        assertEquals(
+                "src/App.test.ts",
+                recommendation.get("file")
+        );
+
+        assertEquals(2, recommendation.get("priority"));
+
+        assertEquals(
+                List.of("DIRECT_DEPENDENCY", "NAMING_MATCH"),
+                recommendation.get("reasons")
+        );
+
+        assertEquals(
+                List.of("src/App.ts"),
+                recommendation.get("relatedChangedFiles")
+        );
+
+        Map<?, ?> dependencies =
+                (Map<?, ?>) result.get("dependencyImpact");
+
+        assertEquals(2, dependencies.get("blobRequestCount"));
+
+        fixture.server().verify();
+    }
+
+    private void expectBlob(
+            Fixture fixture,
+            String sha,
+            String source) {
+
+        String encoded = java.util.Base64.getEncoder()
+                .encodeToString(source.getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+
+        expect(
+                fixture,
+                REPO + "/git/blobs/" + sha,
+                "{\"encoding\":\"base64\",\"content\":\""
+                        + encoded + "\"}"
+        );
+    }
+
+    @Test
     void rejectsPrivateDependencySnapshotWithoutFallback() {
 
         Fixture fixture = fixture();

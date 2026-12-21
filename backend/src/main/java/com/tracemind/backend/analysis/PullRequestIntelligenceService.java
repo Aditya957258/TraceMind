@@ -41,6 +41,36 @@ public class PullRequestIntelligenceService {
                         snapshotFactory
                 );
 
+        Map<String, Object> testImpact = new LinkedHashMap<>();
+
+        if (changeRisk.get("testImpact") instanceof Map<?, ?> raw) {
+            for (var entry : raw.entrySet()) {
+                if (entry.getKey() instanceof String key) {
+                    testImpact.put(key, entry.getValue());
+                }
+            }
+        } else {
+            testImpact.put("status", "UNAVAILABLE");
+            testImpact.put("recommendedTests", List.of());
+            testImpact.put("reason",
+                    "Test impact evidence is unavailable.");
+        }
+
+        testImpact.put(
+                "changedFileCoverageComplete",
+                evidence.fileCoverageComplete()
+        );
+
+        if (!evidence.fileCoverageComplete()
+                && "AVAILABLE".equals(testImpact.get("status"))) {
+            testImpact.put("status", "PARTIAL");
+        }
+
+        Map<String, Object> riskReport =
+                new LinkedHashMap<>(changeRisk);
+
+        riskReport.remove("testImpact");
+
         Map<String, Object> pullRequest = new LinkedHashMap<>();
 
         pullRequest.put("number", evidence.number());
@@ -107,6 +137,17 @@ public class PullRequestIntelligenceService {
             );
         }
 
+        limitations.add(
+                "Test recommendations use base-commit dependencies "
+                + "and filename conventions, not runtime coverage."
+        );
+
+        if (!"AVAILABLE".equals(testImpact.get("status"))) {
+            limitations.add(
+                    "Test impact evidence is incomplete or unavailable."
+            );
+        }
+
         Map<String, Object> result = new LinkedHashMap<>();
 
         result.put("repository", evidence.repository());
@@ -114,7 +155,8 @@ public class PullRequestIntelligenceService {
         result.put("analysisType", "PULL_REQUEST_INTELLIGENCE");
         result.put("pullRequest", pullRequest);
         result.put("coverage", coverage);
-        result.put("changeRisk", changeRisk);
+        result.put("changeRisk", riskReport);
+        result.put("testImpact", testImpact);
         result.put("limitations", limitations);
 
         return result;

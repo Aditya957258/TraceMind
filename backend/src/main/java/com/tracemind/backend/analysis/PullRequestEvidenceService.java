@@ -138,6 +138,25 @@ public class PullRequestEvidenceService {
         } catch (RestClientResponseException ex) {
             int status = ex.getStatusCode().value();
 
+            if (status == 403 || status == 429) {
+                var headers = ex.getResponseHeaders();
+
+                org.slf4j.LoggerFactory
+                        .getLogger(PullRequestEvidenceService.class)
+                        .warn(
+                            "GitHub PR retrieval rejected: "
+                            + "status={}, remaining={}, reset={}, "
+                            + "retryAfter={}",
+                            status,
+                            headers == null ? null :
+                                headers.getFirst("X-RateLimit-Remaining"),
+                            headers == null ? null :
+                                headers.getFirst("X-RateLimit-Reset"),
+                            headers == null ? null :
+                                headers.getFirst("Retry-After")
+                        );
+            }
+
             if (status == 404) {
                 throw new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
