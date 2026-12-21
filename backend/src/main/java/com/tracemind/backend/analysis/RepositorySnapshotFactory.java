@@ -31,7 +31,9 @@ public class RepositorySnapshotFactory {
         requestFactory.setReadTimeout(Duration.ofSeconds(10));
 
         return RestClient.builder()
-                .requestFactory(requestFactory);
+                .requestFactory(requestFactory)
+                .requestInterceptor(
+                        new GitHubResponseSizeInterceptor());
     }
 
     RepositorySnapshotFactory(

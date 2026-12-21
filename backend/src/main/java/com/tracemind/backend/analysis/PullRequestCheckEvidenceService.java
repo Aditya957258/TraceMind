@@ -78,13 +78,13 @@ public class PullRequestCheckEvidenceService {
         } else if ("UNAVAILABLE".equals(runState)
                 && "UNAVAILABLE".equals(commitState)) {
             overall = "UNAVAILABLE";
+        } else if ("PENDING".equals(runState)
+                || "PENDING".equals(commitState)) {
+            overall = "PENDING";
         } else if (!complete
                 || "PARTIAL".equals(runState)
                 || "PARTIAL".equals(commitState)) {
             overall = "PARTIAL";
-        } else if ("PENDING".equals(runState)
-                || "PENDING".equals(commitState)) {
-            overall = "PENDING";
         } else if ("NO_CHECKS".equals(runState)
                 && "NO_CHECKS".equals(commitState)) {
             overall = "NO_CHECKS";
@@ -191,10 +191,10 @@ public class PullRequestCheckEvidenceService {
 
             if (failed > 0) {
                 status = "FAILED";
-            } else if (!complete) {
-                status = "PARTIAL";
             } else if (pending > 0) {
                 status = "PENDING";
+            } else if (!complete) {
+                status = "PARTIAL";
             } else if (total == 0) {
                 status = "NO_CHECKS";
             } else if (passed > 0 && neutral == 0) {
@@ -243,6 +243,8 @@ public class PullRequestCheckEvidenceService {
                     || total < 0
                     || !(response.get("state")
                             instanceof String state)
+                    || !Set.of("success", "failure",
+                            "error", "pending").contains(state)
                     || !(response.get("statuses")
                             instanceof List<?> statuses)
                     || statuses.size() > MAX_CHECKS
@@ -285,15 +287,14 @@ public class PullRequestCheckEvidenceService {
                     || "failure".equals(state)
                     || "error".equals(state)) {
                 status = "FAILED";
+            } else if (pending > 0) {
+                status = "PENDING";
             } else if (!complete) {
                 status = "PARTIAL";
             } else if (total == 0) {
                 status = "NO_CHECKS";
-            } else if ("success".equals(state)
-                    && pending == 0) {
+            } else if ("success".equals(state)) {
                 status = "PASSED";
-            } else if (pending > 0) {
-                status = "PENDING";
             } else if ("pending".equals(state)) {
                 status = "PENDING";
             } else {

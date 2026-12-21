@@ -163,23 +163,23 @@ export function parsePullRequestReport(
     throw new Error("Invalid pull request metadata.");
   }
 
-  if (
-    typeof ci.headSha !== "string" ||
-    ci.headSha.toLowerCase() !== pr.headSha.toLowerCase() ||
-    readiness.ciHeadVerified !== true
-  ) {
-    throw new Error(
-      "CI evidence does not match the pull request head."
-    );
+  const matchingHead =
+    typeof ci.headSha === "string" &&
+    shaPattern.test(ci.headSha) &&
+    ci.headSha.toLowerCase() === pr.headSha.toLowerCase();
+
+  if (readiness.ciHeadVerified !== matchingHead) {
+    throw new Error("Inconsistent CI head verification.");
   }
 
   if (
+    typeof readiness.status !== "string" ||
     ![
       "READY_FOR_REVIEW",
       "REVIEW_REQUIRED",
       "BLOCKED",
       "INSUFFICIENT_EVIDENCE",
-    ].includes(String(readiness.status)) ||
+    ].includes(readiness.status) ||
     readiness.advisoryOnly !== true ||
     readiness.assessmentMode !== "DETERMINISTIC" ||
     !Array.isArray(readiness.blockers) ||
@@ -190,9 +190,28 @@ export function parsePullRequestReport(
     throw new Error("Invalid merge readiness assessment.");
   }
 
+  const expectedStatus =
+    readiness.blockers.length > 0
+      ? "BLOCKED"
+      : readiness.reviewItems.length > 0
+        ? "REVIEW_REQUIRED"
+        : readiness.evidenceGaps.length > 0
+          ? "INSUFFICIENT_EVIDENCE"
+          : "READY_FOR_REVIEW";
+
+  if (
+    readiness.status !== expectedStatus ||
+    readiness.evidenceComplete !==
+      (readiness.evidenceGaps.length === 0)
+  ) {
+    throw new Error("Inconsistent readiness assessment.");
+  }
+
   if (
     readiness.status === "READY_FOR_REVIEW" &&
     (
+      !matchingHead ||
+      readiness.evidenceComplete !== true ||
       ci.status !== "PASSED" ||
       ci.coverageComplete !== true ||
       readiness.blockers.length > 0 ||
@@ -201,6 +220,18 @@ export function parsePullRequestReport(
     )
   ) {
     throw new Error("Inconsistent merge readiness evidence.");
+  }
+
+  if (
+    !matchingHead &&
+    (
+      readiness.evidenceComplete !== false ||
+      !records(readiness.evidenceGaps).some(
+        (gap) => gap.code === "CHECK_HEAD_MISMATCH"
+      )
+    )
+  ) {
+    throw new Error("Missing CI verification evidence gap.");
   }
 
   return report as PullRequestReport;

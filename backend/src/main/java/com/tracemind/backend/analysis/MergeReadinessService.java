@@ -43,7 +43,8 @@ public class MergeReadinessService {
                     "The pull request is still a draft.");
         }
 
-        if (!Boolean.TRUE.equals(pr.get("draftStatusKnown"))) {
+        if (!Boolean.TRUE.equals(pr.get("draftStatusKnown"))
+                || !(pr.get("draft") instanceof Boolean)) {
             add(unknown, "DRAFT_STATUS_UNKNOWN",
                     "Draft status could not be verified.");
         }
@@ -97,11 +98,14 @@ public class MergeReadinessService {
             } else if ("PENDING".equals(checkStatus)) {
                 add(review, "CI_PENDING",
                         "Reported CI checks are still pending.");
-            } else if (!"PASSED".equals(checkStatus)
-                    || !Boolean.TRUE.equals(
-                            checks.get("coverageComplete"))) {
+            }
+
+            if (!Boolean.TRUE.equals(checks.get("coverageComplete"))
+                    || (!"PASSED".equals(checkStatus)
+                        && !"FAILED".equals(checkStatus)
+                        && !"PENDING".equals(checkStatus))) {
                 add(unknown, "CI_EVIDENCE_INCOMPLETE",
-                        "Passing CI evidence is incomplete or unavailable.");
+                        "CI evidence is incomplete or unavailable.");
             }
         }
 

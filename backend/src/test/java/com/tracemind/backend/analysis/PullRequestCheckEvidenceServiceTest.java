@@ -256,4 +256,71 @@ class PullRequestCheckEvidenceServiceTest {
         assertEquals(true, result.get("coverageComplete"));
     }
 
+
+    @Test
+    void pendingRunsPreserveIncompleteCoverage() {
+        var result = collect(
+                runs(101, check("in_progress", "")),
+                emptyStatuses());
+
+        assertEquals("PENDING", result.get("status"));
+        assertEquals(false, result.get("coverageComplete"));
+    }
+
+    @Test
+    void pendingCommitStatusesPreserveIncompleteCoverage() {
+        var result = collect(
+                runs(0, ""),
+                statuses(101, "pending",
+                        entry("ci", "pending")));
+
+        assertEquals("PENDING", result.get("status"));
+        assertEquals(false, result.get("coverageComplete"));
+    }
+
+    @Test
+    void failedChecksPreserveIncompleteCoverage() {
+        var result = collect(
+                runs(101, check("completed", "failure")),
+                emptyStatuses());
+
+        assertEquals("FAILED", result.get("status"));
+        assertEquals(false, result.get("coverageComplete"));
+    }
+
+    @Test
+    void malformedAggregateStatusCannotBecomeNoChecks() {
+        var result = collect(
+                runs(0, ""),
+                statuses(0, "invalid", ""));
+
+        assertEquals("PARTIAL", result.get("status"));
+        assertEquals(false, result.get("coverageComplete"));
+
+        assertEquals("UNAVAILABLE",
+                ((Map<?, ?>) result.get("commitStatuses"))
+                        .get("status"));
+    }
+
+    @Test
+    void malformedAggregateCannotBeOverriddenByPassingRuns() {
+        var result = collect(
+                runs(1, check("completed", "success")),
+                statuses(0, "invalid", ""));
+
+        assertEquals("PARTIAL", result.get("status"));
+        assertEquals(false, result.get("coverageComplete"));
+    }
+
+    @Test
+    void failedChecksTakePrecedenceOverPendingChecks() {
+        var result = collect(
+                runs(1, check("completed", "failure")),
+                statuses(101, "pending",
+                        entry("ci", "pending")));
+
+        assertEquals("FAILED", result.get("status"));
+        assertEquals(false, result.get("coverageComplete"));
+    }
+
 }

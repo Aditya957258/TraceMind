@@ -484,7 +484,13 @@ function ReviewPanel({ value }: { value: unknown }) {
   );
 }
 
-function CiPanel({ value }: { value: unknown }) {
+function CiPanel({
+  value,
+  headVerified,
+}: {
+  value: unknown;
+  headVerified: boolean;
+}) {
   const ci = record(value);
   const runs = record(ci.checkRuns);
   const statuses = record(ci.commitStatuses);
@@ -494,9 +500,17 @@ function CiPanel({ value }: { value: unknown }) {
       <div className="pri-report-heading">
         <h3>Continuous integration evidence</h3>
         <span className="pri-label">
-          {display(ci.status)}
+          {headVerified ? display(ci.status) : "UNVERIFIED"}
         </span>
       </div>
+
+      {!headVerified && (
+        <div className="pri-warning" role="alert">
+          CI evidence does not match the current pull request
+          head. The reported counts below must not be treated
+          as current verification results.
+        </div>
+      )}
 
       <div className="pri-metrics">
         <Metric
@@ -815,7 +829,11 @@ export default function PullRequestIntelligence({
             />
             <Metric
               label="CI checks"
-              value={ci.status}
+              value={
+                  readiness.ciHeadVerified === true
+                    ? ci.status
+                    : "UNVERIFIED"
+                }
               detail={`${display(checkRuns.passedCount)} check runs passed`}
             />
             <Metric
@@ -839,7 +857,10 @@ export default function PullRequestIntelligence({
 
           <ReadinessPanel value={readiness} />
 
-          <CiPanel value={ci} />
+          <CiPanel
+            value={ci}
+            headVerified={readiness.ciHeadVerified === true}
+          />
 
           <TestImpactPanel value={tests} />
 

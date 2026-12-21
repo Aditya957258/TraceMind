@@ -340,4 +340,88 @@ class MergeReadinessServiceTest {
         assertFalse(result.containsKey("safeToMerge"));
         assertFalse(result.containsKey("mergeApproved"));
     }
+
+    @Test
+    void failedChecksPreserveIncompleteCoverageGap() {
+        var c = checks("FAILED");
+        c.put("coverageComplete", false);
+
+        var result = service.assess(report(), c);
+
+        assertEquals("BLOCKED", result.get("status"));
+        assertEquals(false, result.get("evidenceComplete"));
+
+        assertTrue(containsCode(
+                result, "blockers", "CI_FAILED"));
+
+        assertTrue(containsCode(
+                result, "evidenceGaps",
+                "CI_EVIDENCE_INCOMPLETE"));
+    }
+
+    @Test
+    void pendingChecksPreserveIncompleteCoverageGap() {
+        var c = checks("PENDING");
+        c.put("coverageComplete", false);
+
+        var result = service.assess(report(), c);
+
+        assertEquals("REVIEW_REQUIRED", result.get("status"));
+        assertEquals(false, result.get("evidenceComplete"));
+
+        assertTrue(containsCode(
+                result, "reviewItems", "CI_PENDING"));
+
+        assertTrue(containsCode(
+                result, "evidenceGaps",
+                "CI_EVIDENCE_INCOMPLETE"));
+    }
+
+    @Test
+    void malformedDraftMetadataCannotEstablishReadiness() {
+        var r = report();
+
+        section(r, "pullRequest").put("draft", "false");
+
+        var result = service.assess(r, checks("PASSED"));
+
+        assertEquals("INSUFFICIENT_EVIDENCE",
+                result.get("status"));
+
+        assertTrue(containsCode(
+                result, "evidenceGaps",
+                "DRAFT_STATUS_UNKNOWN"));
+    }
+
+    @Test
+    void absentDraftMetadataCannotEstablishReadiness() {
+        var r = report();
+
+        section(r, "pullRequest").remove("draft");
+
+        var result = service.assess(r, checks("PASSED"));
+
+        assertEquals("INSUFFICIENT_EVIDENCE",
+                result.get("status"));
+
+        assertTrue(containsCode(
+                result, "evidenceGaps",
+                "DRAFT_STATUS_UNKNOWN"));
+    }
+
+    @Test
+    void missingCiCoverageFlagCannotHideEvidenceGap() {
+        var c = checks("FAILED");
+        c.remove("coverageComplete");
+
+        var result = service.assess(report(), c);
+
+        assertEquals("BLOCKED", result.get("status"));
+        assertEquals(false, result.get("evidenceComplete"));
+
+        assertTrue(containsCode(
+                result, "evidenceGaps",
+                "CI_EVIDENCE_INCOMPLETE"));
+    }
+
 }
