@@ -1,4 +1,5 @@
 import RepositoryIntelligence from "./RepositoryIntelligence";
+import PullRequestIntelligence from "./PullRequestIntelligence";
 import {
   useCallback,
   lazy,
@@ -732,9 +733,11 @@ async function apiRequest(
   init?: RequestInit,
 ): Promise<unknown> {
   const controller = new AbortController();
-  const timeoutMs = path.startsWith("/repository-intelligence/")
-    ? 300_000
-    : 30_000;
+  const timeoutMs = path.startsWith("/pull-request-intelligence/")
+    ? 420_000
+    : path.startsWith("/repository-intelligence/")
+      ? 300_000
+      : 30_000;
   let timedOut = false;
 
   const timeoutId = setTimeout(() => {
@@ -1642,6 +1645,10 @@ function App() {
           <a className="nav-item" href="#repository-intelligence">
             <span>✦</span>
             <span>Repository intelligence</span>
+          </a>
+          <a className="nav-item" href="#pull-request-intelligence">
+            <span>⑂</span>
+            <span>PR intelligence</span>
           </a>
           <a className="nav-item" href="#change-risk-analysis">
             <span>⚑</span> Change risk analysis
@@ -3053,6 +3060,10 @@ function App() {
 
           <RepositoryIntelligence
             repositoryUrl={analysisUrl}
+            request={(path) => apiRequest(path)}
+          />
+
+          <PullRequestIntelligence
             request={(path) => apiRequest(path)}
           />
 
