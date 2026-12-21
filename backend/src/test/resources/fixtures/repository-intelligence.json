@@ -1,0 +1,227 @@
+{
+  "architecture": {
+    "topLevelFolders": [
+      "backend",
+      "frontend"
+    ],
+    "detectedAreas": [
+      "Source code",
+      "Testing"
+    ],
+    "importantFiles": [
+      ".gitignore",
+      "README.md",
+      "backend/.gitignore",
+      "backend/Dockerfile",
+      "backend/pom.xml",
+      "backend/src/main/resources/application.properties",
+      "backend/src/test/resources/application.properties",
+      "frontend/.gitignore",
+      "frontend/README.md",
+      "frontend/package.json",
+      "frontend/tsconfig.json",
+      "frontend/vite.config.ts"
+    ],
+    "fileCount": 83,
+    "directoryCount": 24,
+    "evidenceType": "REPOSITORY_TREE",
+    "interpretation": "Architecture indicators are derived from repository paths and file names, not verified runtime behavior."
+  },
+  "technologyStack": {
+    "primaryLanguage": "Java",
+    "repositoryLanguages": {
+      "Java": 428758,
+      "TypeScript": 118666,
+      "CSS": 30586,
+      "Shell": 1483,
+      "Dockerfile": 724,
+      "HTML": 709,
+      "JavaScript": 591
+    },
+    "detectedTechnologies": [
+      "Docker",
+      "Java",
+      "JavaScript",
+      "HTML",
+      "Node.js / JavaScript",
+      "CSS",
+      "React",
+      "TypeScript"
+    ],
+    "languageEvidenceType": "GITHUB_REPOSITORY_METADATA",
+    "technologyEvidenceType": "FILE_PATH_HEURISTIC",
+    "interpretation": "Technology indicators require manifest or source verification before being treated as confirmed."
+  },
+  "repositoryHealth": {
+    "findingCount": 19,
+    "riskScore": 40,
+    "riskLevel": "MODERATE",
+    "severityCounts": {
+      "low": 5,
+      "high": 0,
+      "medium": 6
+    },
+    "codeAnalyzedFileCount": 30,
+    "codeSkippedFileCount": 24,
+    "dependencyCount": 370,
+    "unresolvedImportCount": 0,
+    "dependencyAnalyzedFileCount": 40,
+    "dependencySkippedFileCount": 14,
+    "dependencySourceFileCount": 54,
+    "interpretation": "Risk metrics describe detected findings within the available analysis coverage. They are not an overall repository health score."
+  },
+  "recommendations": [
+    {
+      "evidenceId": "CODE-10",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 271,
+      "rule": "Broad access configuration",
+      "severity": "MEDIUM",
+      "action": "Review authentication and authorization requirements."
+    },
+    {
+      "evidenceId": "CODE-11",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 272,
+      "rule": "Broad access configuration",
+      "severity": "MEDIUM",
+      "action": "Review authentication and authorization requirements."
+    },
+    {
+      "evidenceId": "CODE-15",
+      "file": "backend/src/test/java/com/tracemind/backend/analysis/AiChangeRiskAnalysisServiceTest.java",
+      "line": 384,
+      "rule": "Possible hardcoded credential",
+      "severity": "MEDIUM",
+      "action": "Use an obviously synthetic placeholder and ensure no real credentials are committed."
+    },
+    {
+      "evidenceId": "CODE-16",
+      "file": "backend/src/test/java/com/tracemind/backend/analysis/AiChangeRiskAnalysisServiceTest.java",
+      "line": 390,
+      "rule": "Possible hardcoded credential",
+      "severity": "MEDIUM",
+      "action": "Use an obviously synthetic placeholder and ensure no real credentials are committed."
+    },
+    {
+      "evidenceId": "CODE-17",
+      "file": "backend/src/test/java/com/tracemind/backend/analysis/AiChangeRiskAnalysisServiceTest.java",
+      "line": 421,
+      "rule": "Possible hardcoded credential",
+      "severity": "MEDIUM",
+      "action": "Use an obviously synthetic placeholder and ensure no real credentials are committed."
+    },
+    {
+      "evidenceId": "CODE-18",
+      "file": "backend/src/test/java/com/tracemind/backend/analysis/AiChangeRiskAnalysisServiceTest.java",
+      "line": 427,
+      "rule": "Possible hardcoded credential",
+      "severity": "MEDIUM",
+      "action": "Use an obviously synthetic placeholder and ensure no real credentials are committed."
+    },
+    {
+      "evidenceId": "CODE-1",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/AiChangeRiskAnalysisService.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    },
+    {
+      "evidenceId": "CODE-2",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/AiFindingEvidenceValidator.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    },
+    {
+      "evidenceId": "CODE-3",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/ChangeRiskAnalysisService.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    },
+    {
+      "evidenceId": "CODE-4",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    },
+    {
+      "evidenceId": "CODE-5",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 235,
+      "rule": "TODO/FIXME marker",
+      "severity": "LOW",
+      "action": "Confirm whether the task is still outstanding."
+    },
+    {
+      "evidenceId": "CODE-6",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 237,
+      "rule": "TODO/FIXME marker",
+      "severity": "LOW",
+      "action": "Confirm whether the task is still outstanding."
+    },
+    {
+      "evidenceId": "CODE-7",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 242,
+      "rule": "Debug output",
+      "severity": "LOW",
+      "action": "Use the application's logging framework where appropriate."
+    },
+    {
+      "evidenceId": "CODE-8",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 243,
+      "rule": "Debug output",
+      "severity": "LOW",
+      "action": "Use the application's logging framework where appropriate."
+    },
+    {
+      "evidenceId": "CODE-9",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/CodeAnalysisService.java",
+      "line": 244,
+      "rule": "Debug output",
+      "severity": "LOW",
+      "action": "Use the application's logging framework where appropriate."
+    },
+    {
+      "evidenceId": "CODE-12",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/DependencyAnalysisService.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    },
+    {
+      "evidenceId": "CODE-13",
+      "file": "backend/src/main/java/com/tracemind/backend/analysis/RepositoryStructureController.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    },
+    {
+      "evidenceId": "CODE-14",
+      "file": "backend/src/test/java/com/tracemind/backend/analysis/AiChangeRiskAnalysisServiceTest.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    },
+    {
+      "evidenceId": "CODE-19",
+      "file": "backend/src/test/java/com/tracemind/backend/analysis/AiFindingEvidenceValidatorTest.java",
+      "line": 301,
+      "rule": "Long source file",
+      "severity": "LOW",
+      "action": "Consider splitting responsibilities into smaller, cohesive classes or modules."
+    }
+  ]
+}

@@ -66,13 +66,30 @@ public class GitHubAnalysisService {
 
 
     public Map<String, Object> analyzeRepository(String owner, String repo) {
+        return analyzeInternal(owner, repo, null);
+    }
+
+    Map<String, Object> analyzeRepository(RepositorySnapshot snapshot) {
+        return analyzeInternal(
+                snapshot.owner(), snapshot.repo(), snapshot
+        );
+    }
+
+    private Map<String, Object> analyzeInternal(
+            String owner,
+            String repo,
+            RepositorySnapshot snapshot) {
         try {
-            Map<?, ?> metadata = restClient.get()
+            Map<?, ?> metadata = snapshot != null
+                    ? snapshot.metadata()
+                    : restClient.get()
                     .uri("/repos/{owner}/{repo}", owner, repo)
                     .retrieve()
                     .body(Map.class);
 
-            Map<?, ?> languages = restClient.get()
+            Map<?, ?> languages = snapshot != null
+                    ? snapshot.languages()
+                    : restClient.get()
                     .uri("/repos/{owner}/{repo}/languages", owner, repo)
                     .retrieve()
                     .body(Map.class);

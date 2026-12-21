@@ -1,12 +1,17 @@
+import RepositoryIntelligence from "./RepositoryIntelligence";
 import {
   useCallback,
+  lazy,
+  Suspense,
   useEffect,
   useState,
   useRef,
   type FormEvent,
 } from "react";
-import DependencyGraph from "./DependencyGraph";
+
 import "./App.css";
+
+const DependencyGraph = lazy(() => import("./DependencyGraph"));
 
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ??
@@ -727,7 +732,9 @@ async function apiRequest(
   init?: RequestInit,
 ): Promise<unknown> {
   const controller = new AbortController();
-  const timeoutMs = 30_000;
+  const timeoutMs = path.startsWith("/repository-intelligence/")
+    ? 300_000
+    : 30_000;
   let timedOut = false;
 
   const timeoutId = setTimeout(() => {
@@ -767,7 +774,7 @@ async function apiRequest(
     } catch {
       if (timedOut) {
         throw new Error(
-          "The request timed out after 30 seconds. The backend may be starting up. Please try again.",
+          `The request timed out after ${timeoutMs / 1000} seconds. Please try again later.`,
         );
       }
 
@@ -1632,6 +1639,10 @@ function App() {
           >
             <span>⑂</span> Dependency analysis
           </a>
+          <a className="nav-item" href="#repository-intelligence">
+            <span>✦</span>
+            <span>Repository intelligence</span>
+          </a>
           <a className="nav-item" href="#change-risk-analysis">
             <span>⚑</span> Change risk analysis
           </a>
@@ -2446,13 +2457,15 @@ function App() {
                   </select>
 
                   {selectedImpactFile && (
-                    <DependencyGraph
-                      key={selectedImpactFile}
-                      files={dependencyAnalysis.analyzedFiles}
-                      dependencies={dependencyAnalysis.dependencies}
-                      changedFile={selectedImpactFile}
-                      impactedFiles={impactedFiles}
-                    />
+                    <Suspense fallback={<p>Loading dependency graph...</p>}>
+                      <DependencyGraph
+                        key={selectedImpactFile}
+                        files={dependencyAnalysis.analyzedFiles}
+                        dependencies={dependencyAnalysis.dependencies}
+                        changedFile={selectedImpactFile}
+                        impactedFiles={impactedFiles}
+                      />
+                    </Suspense>
                   )}
 
                   {dependencyAnalysis.analyzedFiles.length === 0 ? (
@@ -3037,6 +3050,11 @@ function App() {
               </div>
             )}
           </section>
+
+          <RepositoryIntelligence
+            repositoryUrl={analysisUrl}
+            request={(path) => apiRequest(path)}
+          />
 
           <section className="repositories-section" id="projects">
             <div className="section-heading">

@@ -60,11 +60,26 @@ public class CodeAnalysisService {
     }
 
     public Map<String, Object> analyze(String owner, String repo) {
+        return analyzeInternal(owner, repo, null);
+    }
+
+    Map<String, Object> analyze(RepositorySnapshot snapshot) {
+        return analyzeInternal(
+                snapshot.owner(), snapshot.repo(), snapshot
+        );
+    }
+
+    private Map<String, Object> analyzeInternal(
+            String owner,
+            String repo,
+            RepositorySnapshot snapshot) {
         validateRepositoryName(owner, "owner");
         validateRepositoryName(repo, "repository");
 
         try {
-            Map<?, ?> metadata = github.get()
+            Map<?, ?> metadata = snapshot != null
+                    ? snapshot.metadata()
+                    : github.get()
                     .uri("/repos/{owner}/{repo}", owner, repo)
                     .retrieve()
                     .body(Map.class);
@@ -78,7 +93,9 @@ public class CodeAnalysisService {
 
             String branch = String.valueOf(metadata.get("default_branch"));
 
-            Map<?, ?> treeResponse = github.get()
+            Map<?, ?> treeResponse = snapshot != null
+                    ? snapshot.tree()
+                    : github.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/repos/{owner}/{repo}/git/trees/{branch}")
                             .queryParam("recursive", "1")
@@ -129,7 +146,9 @@ public class CodeAnalysisService {
 
                 String sha = String.valueOf(entry.get("sha"));
 
-                Map<?, ?> blob = github.get()
+                Map<?, ?> blob = snapshot != null
+                        ? snapshot.blob(sha)
+                        : github.get()
                         .uri("/repos/{owner}/{repo}/git/blobs/{sha}",
                                 owner, repo, sha)
                         .retrieve()

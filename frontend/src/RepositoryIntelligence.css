@@ -1,0 +1,283 @@
+.ri-section {
+  margin: 28px 0;
+  padding: 26px;
+  border: 1px solid #303044;
+  border-radius: 16px;
+  background: #14141f;
+  color: #ededf5;
+  scroll-margin-top: 90px;
+}
+
+.ri-section * {
+  box-sizing: border-box;
+}
+
+.ri-header,
+.ri-recommendation-heading,
+.ri-report-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ri-header h2 {
+  font-size: 24px;
+  margin: 8px 0;
+}
+
+.ri-header p,
+.ri-muted {
+  color: #a5a5bb;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ri-eyebrow {
+  color: #b39aff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+}
+
+.ri-label {
+  color: #c4b5fd;
+  background: #29213e;
+  border: 1px solid #483568;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+.ri-form {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  align-items: end;
+  gap: 16px;
+  margin: 24px 0 12px;
+}
+
+.ri-form label {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  color: #d4d4e4;
+}
+
+.ri-form input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #38384b;
+  border-radius: 8px;
+  background: #101019;
+  color: #f1f1f8;
+  font: inherit;
+}
+
+.ri-form input:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+.ri-form .ri-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ri-checkbox input {
+  accent-color: #8b5cf6;
+}
+
+.ri-form button {
+  justify-content: center;
+}
+
+.ri-empty,
+.ri-loading {
+  margin-top: 20px;
+  padding: 28px;
+  border: 1px dashed #3b3550;
+  border-radius: 12px;
+  text-align: center;
+  color: #b4aecb;
+}
+
+.ri-empty p {
+  font-size: 13px;
+  margin-bottom: 0;
+}
+
+.ri-results {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.ri-report-meta {
+  padding: 12px 16px;
+  border: 1px solid #37304a;
+  border-radius: 10px;
+  background: #211b30;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ri-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ri-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid #303044;
+  border-radius: 12px;
+  background: #1b1b29;
+  overflow-wrap: anywhere;
+}
+
+.ri-card h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+}
+
+.ri-card h4 {
+  margin: 18px 0 10px;
+  color: #bdbdd0;
+  font-size: 12px;
+}
+
+.ri-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ri-metric {
+  display: grid;
+  gap: 8px;
+  padding: 13px;
+  border-radius: 8px;
+  background: #14141f;
+  min-width: 0;
+}
+
+.ri-metric span {
+  font-size: 11px;
+  color: #a5a5bb;
+}
+
+.ri-metric strong {
+  font-size: 19px;
+  color: #e7defe;
+}
+
+.ri-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ri-tags span {
+  padding: 5px 9px;
+  border: 1px solid #39334d;
+  border-radius: 6px;
+  background: #242033;
+  color: #c9b9f4;
+  font-size: 11px;
+}
+
+.ri-language,
+.ri-coverage > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #303044;
+  font-size: 12px;
+}
+
+.ri-recommendations {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.ri-recommendation {
+  padding: 14px;
+  background: #14141f;
+  border: 1px solid #303044;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.ri-recommendation code,
+.ri-recommendation small {
+  display: block;
+  color: #a5a5bb;
+  font-size: 11px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.ri-recommendation p {
+  line-height: 1.6;
+  color: #c5c5d6;
+}
+
+.ri-severity {
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ri-critical,
+.ri-high,
+.ri-unavailable {
+  color: #fca5a5;
+}
+
+.ri-medium,
+.ri-partial,
+.ri-review {
+  color: #fcd34d;
+}
+
+.ri-low {
+  color: #93c5fd;
+}
+
+.ri-available {
+  color: #86efac;
+}
+
+.ri-coverage {
+  margin-bottom: 16px;
+}
+
+.ri-limitations {
+  padding-left: 18px;
+  color: #b4b4c8;
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+@media (max-width: 760px) {
+  .ri-section {
+    padding: 16px;
+  }
+
+  .ri-form,
+  .ri-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ri-header h2 {
+    font-size: 20px;
+  }
+}

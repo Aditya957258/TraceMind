@@ -35,8 +35,7 @@ public class DependencyAnalysisService {
             ".json", ".css", ".scss"
     );
 
-    private static final Pattern SAFE_REF =
-            Pattern.compile("[A-Za-z0-9_./-]{1,200}");
+
 
     private static final Pattern JS_IMPORT_PATTERN = Pattern.compile(
             "(?m)^\\s*(?:import\\s+(?:[\\s\\S]*?\\s+from\\s+)?"
@@ -104,6 +103,23 @@ public class DependencyAnalysisService {
             String owner,
             String repo,
             String requestedRef) {
+        return analyzeInternal(owner, repo, requestedRef, null);
+    }
+
+    Map<String, Object> analyze(RepositorySnapshot snapshot) {
+        return analyzeInternal(
+                snapshot.owner(),
+                snapshot.repo(),
+                snapshot.analyzedRef(),
+                snapshot
+        );
+    }
+
+    private Map<String, Object> analyzeInternal(
+            String owner,
+            String repo,
+            String requestedRef,
+            RepositorySnapshot snapshot) {
 
         validateRepositoryName(owner, "owner");
         validateRepositoryName(repo, "repository");
@@ -113,7 +129,9 @@ public class DependencyAnalysisService {
         }
 
         try {
-            Map<?, ?> metadata = github.get()
+            Map<?, ?> metadata = snapshot != null
+                    ? snapshot.metadata()
+                    : github.get()
                     .uri("/repos/{owner}/{repo}", owner, repo)
                     .retrieve()
                     .body(Map.class);
@@ -131,7 +149,9 @@ public class DependencyAnalysisService {
                     ? defaultBranch
                     : requestedRef;
 
-            Map<?, ?> treeResponse = github.get()
+            Map<?, ?> treeResponse = snapshot != null
+                    ? snapshot.tree()
+                    : github.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/repos/{owner}/{repo}/git/trees/{branch}")
                             .queryParam("recursive", "1")
@@ -206,7 +226,9 @@ public class DependencyAnalysisService {
                     continue;
                 }
 
-                Map<?, ?> blob = github.get()
+                Map<?, ?> blob = snapshot != null
+                        ? snapshot.blob(sha)
+                        : github.get()
                         .uri("/repos/{owner}/{repo}/git/blobs/{sha}",
                                 owner, repo, sha)
                         .retrieve()
@@ -862,28 +884,8 @@ public class DependencyAnalysisService {
     }
 
     private void validateRef(String ref) {
-        boolean invalid = !SAFE_REF.matcher(ref).matches()
-                || ref.startsWith("/")
-                || ref.endsWith("/")
-                || ref.contains("..")
-                || ref.contains("//");
-
-        if (!invalid) {
-            for (String component : ref.split("/")) {
-                if (component.startsWith(".")
-                        || component.endsWith(".")
-                        || component.endsWith(".lock")) {
-                    invalid = true;
-                    break;
-                }
-            }
-        }
-
-        if (invalid) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Invalid dependency analysis reference."
-            );
-        }
+        RepositoryReferenceValidator.validate(
+                ref, "Invalid dependency analysis reference."
+        );
     }
 }
