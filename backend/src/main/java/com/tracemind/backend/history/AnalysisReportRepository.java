@@ -22,4 +22,14 @@ interface AnalysisReportRepository
                     UUID workspaceId,
                     String repository,
                     Pageable pageable);
+
+
+    Page<AnalysisReportSummary>
+            findByWorkspaceIdAndRepositoryAndAnalysisTypeAndPullRequestNumberOrderByCreatedAtDescIdDesc(
+                    UUID workspaceId,
+                    String repository,
+                    AnalysisType analysisType,
+                    Integer pullRequestNumber,
+                    Pageable pageable);
+
 }

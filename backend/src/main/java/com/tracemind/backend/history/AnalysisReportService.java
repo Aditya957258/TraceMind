@@ -180,4 +180,38 @@ public class AnalysisReportService {
                     "Invalid commit SHA");
         }
     }
+
+
+    @Transactional(readOnly = true)
+    public Page<AnalysisReportSummary> listPullRequestHistory(
+            UUID workspaceId,
+            String repositoryName,
+            int pullRequestNumber,
+            int page,
+            int size) {
+
+        Objects.requireNonNull(
+                workspaceId, "Workspace is required");
+
+        if (pullRequestNumber <= 0) {
+            throw new IllegalArgumentException(
+                    "Invalid pull request number");
+        }
+
+        if (page < 0 || page > MAX_PAGE_NUMBER
+                || size < 1 || size > MAX_PAGE_SIZE) {
+
+            throw new IllegalArgumentException(
+                    "Invalid pagination");
+        }
+
+        return repository
+                .findByWorkspaceIdAndRepositoryAndAnalysisTypeAndPullRequestNumberOrderByCreatedAtDescIdDesc(
+                        workspaceId,
+                        normalizeRepository(repositoryName),
+                        AnalysisType.PULL_REQUEST_INTELLIGENCE,
+                        pullRequestNumber,
+                        PageRequest.of(page, size));
+    }
+
 }

@@ -313,4 +313,50 @@ class AnalysisReportServiceTest {
                         previous.getId(), current.getId()));
     }
 
+
+
+    @org.junit.jupiter.api.Test
+    void filtersPullRequestHistory() {
+
+        var workspace = java.util.UUID.randomUUID();
+        var otherWorkspace = java.util.UUID.randomUUID();
+
+        var expected = savePrHistory(
+                workspace, "owner/repository", 42);
+
+        savePrHistory(workspace, "owner/repository", 43);
+        savePrHistory(workspace, "owner/another", 42);
+        savePrHistory(otherWorkspace, "owner/repository", 42);
+
+        var result = service.listPullRequestHistory(
+                workspace, "OWNER/REPOSITORY", 42, 0, 10);
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                1L, result.getTotalElements());
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                expected.getId(),
+                result.getContent().getFirst().getId());
+    }
+
+    private AnalysisReport savePrHistory(
+            java.util.UUID workspace,
+            String repository,
+            int number) {
+
+        return service.save(
+                workspace,
+                AnalysisType.PULL_REQUEST_INTELLIGENCE,
+                repository,
+                null, BASE, HEAD, number, "1.0",
+                java.util.Map.of(
+                        "repository", repository,
+                        "reportVersion", "1.0",
+                        "analysisType", "PULL_REQUEST_INTELLIGENCE",
+                        "pullRequest", java.util.Map.of(
+                                "number", number,
+                                "baseSha", BASE,
+                                "headSha", HEAD)));
+    }
+
 }

@@ -4,11 +4,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.stereotype.Service;
 
 @Service
 public class PullRequestIntelligenceService {
+
+    private final Semaphore analysisPermit = new Semaphore(1);
 
     private final PullRequestEvidenceService evidenceService;
     private final ChangeRiskAnalysisService changeRiskService;
@@ -40,6 +46,25 @@ public class PullRequestIntelligenceService {
     }
 
     public Map<String, Object> analyze(
+            String owner, String repo, int number,
+            boolean includeAiReview) {
+
+        if (!analysisPermit.tryAcquire()) {
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Pull request intelligence is busy. "
+                    + "Please retry shortly.");
+        }
+
+        try {
+            return analyzeInternal(
+                    owner, repo, number, includeAiReview);
+        } finally {
+            analysisPermit.release();
+        }
+    }
+
+    private Map<String, Object> analyzeInternal(
             String owner, String repo, int number,
             boolean includeAiReview) {
 
