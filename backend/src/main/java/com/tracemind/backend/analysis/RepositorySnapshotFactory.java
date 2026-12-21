@@ -23,6 +23,10 @@ public class RepositorySnapshotFactory {
     }
 
     static RestClient.Builder publicGitHubClient() {
+        return publicGitHubClient(System.getenv("GITHUB_TOKEN"));
+    }
+
+    static RestClient.Builder publicGitHubClient(String githubToken) {
 
         SimpleClientHttpRequestFactory requestFactory =
                 new SimpleClientHttpRequestFactory();
@@ -30,10 +34,18 @@ public class RepositorySnapshotFactory {
         requestFactory.setConnectTimeout(Duration.ofSeconds(5));
         requestFactory.setReadTimeout(Duration.ofSeconds(10));
 
-        return RestClient.builder()
+        RestClient.Builder builder = RestClient.builder()
                 .requestFactory(requestFactory)
                 .requestInterceptor(
                         new GitHubResponseSizeInterceptor());
+
+        if (githubToken != null && !githubToken.isBlank()) {
+            builder.defaultHeader(
+                    "Authorization",
+                    "Bearer " + githubToken.trim());
+        }
+
+        return builder;
     }
 
     RepositorySnapshotFactory(
