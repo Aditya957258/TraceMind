@@ -34,6 +34,11 @@ import static org.junit.jupiter.api.Assertions.*;
 )
 class AccountHttpSecurityIntegrationTest {
 
+
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private com.tracemind.backend.analysis.PullRequestIntelligenceService
+            reportIntelligence;
+
     @LocalServerPort
     private int port;
 
@@ -103,9 +108,9 @@ class AccountHttpSecurityIntegrationTest {
             var json = mapper.readTree(response.body());
 
             assertEquals("X-CSRF-TOKEN",
-                    json.path("headerName").asText());
+                    json.path("headerName").asString());
 
-            String token = json.path("token").asText();
+            String token = json.path("token").asString();
 
             assertFalse(token.isBlank());
             return token;
@@ -152,7 +157,7 @@ class AccountHttpSecurityIntegrationTest {
         assertFalse(json.has("password"));
         assertFalse(json.has("passwordHash"));
 
-        String id = json.path("id").asText();
+        String id = json.path("id").asString();
 
         UUID.fromString(id);
 
@@ -172,7 +177,7 @@ class AccountHttpSecurityIntegrationTest {
         status(200, response);
 
         assertEquals(account.id(),
-                mapper.readTree(response.body()).path("id").asText());
+                mapper.readTree(response.body()).path("id").asString());
     }
 
     private Map<String, String> project() {
@@ -180,6 +185,256 @@ class AccountHttpSecurityIntegrationTest {
                 "name", "Security Test Repository",
                 "repositoryUrl",
                 "https://github.com/example/TraceMind");
+    }
+
+
+    private String createWorkspace(
+            Browser browser,
+            Account account,
+            String name) throws Exception {
+
+        var response = browser.request(
+                "POST", "/workspaces",
+                Map.of("name", name),
+                account.id(), browser.csrf());
+
+        status(201, response);
+
+        var json = mapper.readTree(response.body());
+
+        assertEquals(name, json.path("name").asString());
+        assertEquals("OWNER", json.path("role").asString());
+
+        String id = json.path("id").asString();
+        UUID.fromString(id);
+
+        return id;
+    }
+
+    @Test
+    void rejectsAnonymousWorkspaceAccess() throws Exception {
+
+        var browser = new Browser();
+
+        status(401, browser.request(
+                "GET", "/workspaces", null, null, null));
+
+        status(401, browser.request(
+                "GET", "/workspaces/" + UUID.randomUUID(),
+                null, null, null));
+
+        status(401, browser.request(
+                "POST", "/workspaces",
+                Map.of("name", "Unauthorized Team"),
+                null, browser.csrf()));
+    }
+
+    @Test
+    void requiresCsrfForWorkspaceMutations() throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        status(403, browser.request(
+                "POST", "/workspaces",
+                Map.of("name", "Team"),
+                account.id(), null));
+
+        String id = createWorkspace(
+                browser, account, "Original");
+
+        status(403, browser.request(
+                "POST", "/workspaces/" + id + "/rename",
+                Map.of("name", "Unauthorized Change"),
+                account.id(), null));
+
+        var response = browser.request(
+                "GET", "/workspaces/" + id,
+                null, account.id(), null);
+
+        status(200, response);
+
+        assertEquals("Original",
+                mapper.readTree(response.body())
+                        .path("name").asString());
+    }
+
+    @Test
+    void createsAndReadsWorkspaceThroughHttp() throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        String id = createWorkspace(
+                browser, account, "Engineering");
+
+        var response = browser.request(
+                "GET", "/workspaces/" + id,
+                null, account.id(), null);
+
+        status(200, response);
+
+        var json = mapper.readTree(response.body());
+
+        assertEquals(id, json.path("id").asString());
+        assertEquals("Engineering", json.path("name").asString());
+        assertEquals("OWNER", json.path("role").asString());
+        assertFalse(json.has("passwordHash"));
+        assertFalse(json.has("user"));
+    }
+
+    @Test
+    void listsOnlyOwnWorkspaceMemberships() throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var a = register(first);
+        var b = register(second);
+
+        login(first, a);
+        login(second, b);
+
+        String own = createWorkspace(first, a, "First Team");
+        createWorkspace(second, b, "Second Team");
+
+        var response = first.request(
+                "GET", "/workspaces",
+                null, a.id(), null);
+
+        status(200, response);
+
+        var json = mapper.readTree(response.body());
+
+        assertEquals(1, json.size());
+        assertEquals(own, json.get(0).path("id").asString());
+    }
+
+    @Test
+    void preventsCrossAccountWorkspaceAccess() throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var a = register(first);
+        var b = register(second);
+
+        login(first, a);
+        login(second, b);
+
+        String id = createWorkspace(first, a, "Private Team");
+
+        status(404, second.request(
+                "GET", "/workspaces/" + id,
+                null, b.id(), null));
+
+        status(404, second.request(
+                "POST", "/workspaces/" + id + "/rename",
+                Map.of("name", "Unauthorized Change"),
+                b.id(), second.csrf()));
+
+        var response = first.request(
+                "GET", "/workspaces/" + id,
+                null, a.id(), null);
+
+        status(200, response);
+
+        assertEquals("Private Team",
+                mapper.readTree(response.body())
+                        .path("name").asString());
+    }
+
+    @Test
+    void ownerCanRenameWorkspaceThroughHttp() throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        String id = createWorkspace(
+                browser, account, "Original");
+
+        var response = browser.request(
+                "POST", "/workspaces/" + id + "/rename",
+                Map.of("name", "Updated"),
+                account.id(), browser.csrf());
+
+        status(200, response);
+
+        assertEquals("Updated",
+                mapper.readTree(response.body())
+                        .path("name").asString());
+
+        var persisted = browser.request(
+                "GET", "/workspaces/" + id,
+                null, account.id(), null);
+
+        status(200, persisted);
+
+        assertEquals("Updated",
+                mapper.readTree(persisted.body())
+                        .path("name").asString());
+    }
+
+    @Test
+    void rejectsInvalidWorkspaceNamesThroughHttp() throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        status(400, browser.request(
+                "POST", "/workspaces",
+                Map.of("name", "   "),
+                account.id(), browser.csrf()));
+
+        status(400, browser.request(
+                "POST", "/workspaces",
+                Map.of("name", "A".repeat(101)),
+                account.id(), browser.csrf()));
+
+        status(400, browser.request(
+                "POST", "/workspaces",
+                Map.of(),
+                account.id(), browser.csrf()));
+
+        var response = browser.request(
+                "GET", "/workspaces",
+                null, account.id(), null);
+
+        status(200, response);
+        assertEquals(0, mapper.readTree(response.body()).size());
+    }
+
+    @Test
+    void rejectsMissingOrMismatchedWorkspaceAccountHeader()
+            throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        String wrong = UUID.randomUUID().toString();
+
+        status(401, browser.request(
+                "GET", "/workspaces", null, null, null));
+
+        status(401, browser.request(
+                "GET", "/workspaces", null, wrong, null));
+
+        status(401, browser.request(
+                "POST", "/workspaces",
+                Map.of("name", "Wrong Account"),
+                wrong, browser.csrf()));
+
+        var response = browser.request(
+                "GET", "/workspaces",
+                null, account.id(), null);
+
+        status(200, response);
+        assertEquals(0, mapper.readTree(response.body()).size());
     }
 
     @Test
@@ -391,7 +646,7 @@ class AccountHttpSecurityIntegrationTest {
         status(200, me);
 
         assertEquals(b.id(),
-                mapper.readTree(me.body()).path("id").asText());
+                mapper.readTree(me.body()).path("id").asString());
 
         var list = browser.request(
                 "GET", "/projects", null, b.id(), null);
@@ -455,4 +710,869 @@ class AccountHttpSecurityIntegrationTest {
         status(401, browser.request(
                 "GET", "/auth/me", null, null, null));
     }
+
+    private String inviteMember(
+            Browser browser,
+            Account owner,
+            String workspaceId,
+            Account recipient,
+            String role) throws Exception {
+
+        var response = browser.request(
+                "POST",
+                "/workspaces/" + workspaceId + "/invitations",
+                Map.of(
+                    "email", recipient.email(),
+                    "role", role),
+                owner.id(), browser.csrf());
+
+        status(201, response);
+
+        var json = mapper.readTree(response.body());
+
+        assertEquals("PENDING", json.path("status").asString());
+        assertEquals(role, json.path("role").asString());
+
+        String id = json.path("id").asString();
+        UUID.fromString(id);
+
+        assertTrue(response.headers()
+                .firstValue("Cache-Control")
+                .orElse("").contains("no-store"));
+
+        return id;
+    }
+
+    @Test
+    void completesWorkspaceInvitationThroughHttp()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var owner = register(first);
+        var recipient = register(second);
+
+        login(first, owner);
+        login(second, recipient);
+
+        String workspace = createWorkspace(
+                first, owner, "Engineering Team");
+
+        String invitation = inviteMember(
+                first, owner, workspace, recipient, "MEMBER");
+
+        var pending = first.request(
+                "GET",
+                "/workspaces/" + workspace + "/invitations",
+                null, owner.id(), null);
+
+        status(200, pending);
+        assertEquals(1, mapper.readTree(pending.body()).size());
+
+        var inbox = second.request(
+                "GET", "/workspace-invitations",
+                null, recipient.id(), null);
+
+        status(200, inbox);
+
+        var invitations = mapper.readTree(inbox.body());
+
+        assertEquals(1, invitations.size());
+        assertEquals(invitation,
+                invitations.get(0).path("id").asString());
+
+        status(404, second.request(
+                "GET", "/workspaces/" + workspace,
+                null, recipient.id(), null));
+
+        var accepted = second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/accept",
+                null, recipient.id(), second.csrf());
+
+        status(200, accepted);
+
+        assertEquals("ACCEPTED",
+                mapper.readTree(accepted.body())
+                        .path("status").asString());
+
+        var joined = second.request(
+                "GET", "/workspaces/" + workspace,
+                null, recipient.id(), null);
+
+        status(200, joined);
+
+        assertEquals("MEMBER",
+                mapper.readTree(joined.body())
+                        .path("role").asString());
+
+        var members = second.request(
+                "GET", "/workspaces/" + workspace + "/members",
+                null, recipient.id(), null);
+
+        status(200, members);
+        assertEquals(2, mapper.readTree(members.body()).size());
+
+        status(409, second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/accept",
+                null, recipient.id(), second.csrf()));
+    }
+
+    @Test
+    void protectsCollaborationEndpointsWithAuthentication()
+            throws Exception {
+
+        var browser = new Browser();
+        String workspace = UUID.randomUUID().toString();
+
+        status(401, browser.request(
+                "GET", "/workspace-invitations",
+                null, null, null));
+
+        status(401, browser.request(
+                "GET", "/workspaces/" + workspace + "/members",
+                null, null, null));
+
+        status(401, browser.request(
+                "POST",
+                "/workspace-invitations/"
+                    + UUID.randomUUID() + "/accept",
+                null, null, browser.csrf()));
+    }
+
+    @Test
+    void preventsInvitationTheftThroughHttp()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+        var third = new Browser();
+
+        var owner = register(first);
+        var recipient = register(second);
+        var outsider = register(third);
+
+        login(first, owner);
+        login(second, recipient);
+        login(third, outsider);
+
+        String workspace = createWorkspace(
+                first, owner, "Private Team");
+
+        String invitation = inviteMember(
+                first, owner, workspace, recipient, "MEMBER");
+
+        String path = "/workspace-invitations/" + invitation;
+
+        status(404, third.request(
+                "POST", path + "/accept",
+                null, outsider.id(), third.csrf()));
+
+        status(404, third.request(
+                "POST", path + "/decline",
+                null, outsider.id(), third.csrf()));
+
+        status(404, third.request(
+                "GET", "/workspaces/" + workspace + "/members",
+                null, outsider.id(), null));
+
+        var inbox = third.request(
+                "GET", "/workspace-invitations",
+                null, outsider.id(), null);
+
+        status(200, inbox);
+        assertEquals(0, mapper.readTree(inbox.body()).size());
+
+        status(200, second.request(
+                "POST", path + "/accept",
+                null, recipient.id(), second.csrf()));
+    }
+
+    @Test
+    void requiresCsrfAndAccountBindingForCollaboration()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var owner = register(first);
+        var recipient = register(second);
+
+        login(first, owner);
+        login(second, recipient);
+
+        String workspace = createWorkspace(
+                first, owner, "Protected Team");
+
+        var body = Map.of(
+                "email", recipient.email(),
+                "role", "MEMBER");
+
+        status(403, first.request(
+                "POST",
+                "/workspaces/" + workspace + "/invitations",
+                body, owner.id(), null));
+
+        status(401, first.request(
+                "POST",
+                "/workspaces/" + workspace + "/invitations",
+                body, recipient.id(), first.csrf()));
+
+        String invitation = inviteMember(
+                first, owner, workspace, recipient, "MEMBER");
+
+        status(403, second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/accept",
+                null, recipient.id(), null));
+
+        status(401, second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/accept",
+                null, owner.id(), second.csrf()));
+
+        status(200, second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/accept",
+                null, recipient.id(), second.csrf()));
+    }
+
+    @Test
+    void supportsInvitationDeclineAndRevocationThroughHttp()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var owner = register(first);
+        var recipient = register(second);
+
+        login(first, owner);
+        login(second, recipient);
+
+        String workspace = createWorkspace(
+                first, owner, "Invitation Team");
+
+        String invitation = inviteMember(
+                first, owner, workspace, recipient, "VIEWER");
+
+        var declined = second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/decline",
+                null, recipient.id(), second.csrf());
+
+        status(200, declined);
+
+        assertEquals("DECLINED",
+                mapper.readTree(declined.body())
+                        .path("status").asString());
+
+        String replacement = inviteMember(
+                first, owner, workspace, recipient, "MEMBER");
+
+        var revoked = first.request(
+                "POST",
+                "/workspaces/" + workspace
+                    + "/invitations/" + replacement + "/revoke",
+                null, owner.id(), first.csrf());
+
+        status(200, revoked);
+
+        assertEquals("REVOKED",
+                mapper.readTree(revoked.body())
+                        .path("status").asString());
+
+        status(409, second.request(
+                "POST",
+                "/workspace-invitations/" + replacement + "/accept",
+                null, recipient.id(), second.csrf()));
+    }
+
+    @Test
+    void protectsMemberRoleChangesAndRemovalThroughHttp()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var owner = register(first);
+        var recipient = register(second);
+
+        login(first, owner);
+        login(second, recipient);
+
+        String workspace = createWorkspace(
+                first, owner, "Role Management Team");
+
+        String invitation = inviteMember(
+                first, owner, workspace, recipient, "MEMBER");
+
+        status(200, second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/accept",
+                null, recipient.id(), second.csrf()));
+
+        String members =
+                "/workspaces/" + workspace + "/members/";
+
+        status(403, second.request(
+                "POST", members + recipient.id() + "/role",
+                Map.of("role", "ADMIN"),
+                recipient.id(), second.csrf()));
+
+        status(403, second.request(
+                "DELETE", members + owner.id(),
+                null, recipient.id(), second.csrf()));
+
+        var promoted = first.request(
+                "POST", members + recipient.id() + "/role",
+                Map.of("role", "ADMIN"),
+                owner.id(), first.csrf());
+
+        status(200, promoted);
+
+        assertEquals("ADMIN",
+                mapper.readTree(promoted.body())
+                        .path("role").asString());
+
+        status(403, second.request(
+                "DELETE", members + owner.id(),
+                null, recipient.id(), second.csrf()));
+
+        status(403, first.request(
+                "DELETE", members + recipient.id(),
+                null, owner.id(), null));
+
+        status(204, first.request(
+                "DELETE", members + recipient.id(),
+                null, owner.id(), first.csrf()));
+
+        status(404, second.request(
+                "GET", "/workspaces/" + workspace,
+                null, recipient.id(), null));
+
+        status(404, second.request(
+                "GET", "/workspaces/" + workspace + "/members",
+                null, recipient.id(), null));
+    }
+
+
+
+    @Test
+    void completesSharedRepositoryWorkflowThroughHttp()
+            throws Exception {
+
+        Browser browser = new Browser();
+        Account owner = register(browser);
+        login(browser, owner);
+
+        String workspaceId = createWorkspace(
+                browser, owner, "Shared Repository Team");
+
+        String route = "/workspaces/"
+                + workspaceId + "/projects";
+
+        var created = browser.request(
+                "POST", route,
+                Map.of(
+                    "name", "TraceMind",
+                    "repositoryUrl",
+                    "https://github.com/example/tracemind.git"),
+                owner.id(), browser.csrf());
+
+        status(201, created);
+
+        var project = mapper.readTree(created.body());
+
+        String projectId = project.get("id").asString();
+
+        assertEquals(workspaceId,
+                project.get("workspaceId").asString());
+
+        assertEquals(
+                "https://github.com/example/tracemind",
+                project.get("repositoryUrl").asString());
+
+        assertTrue(created.headers()
+                .firstValue("Cache-Control")
+                .orElse("").contains("no-store"));
+
+        var listed = browser.request(
+                "GET", route, null, owner.id(), null);
+
+        status(200, listed);
+
+        assertEquals(1, mapper.readTree(listed.body())
+                .get("totalElements").asInt());
+
+        status(200, browser.request(
+                "GET", route + "/" + projectId,
+                null, owner.id(), null));
+
+        status(409, browser.request(
+                "POST", route,
+                Map.of(
+                    "name", "Duplicate",
+                    "repositoryUrl",
+                    "https://github.com/EXAMPLE/TRACEMIND"),
+                owner.id(), browser.csrf()));
+
+        status(204, browser.request(
+                "DELETE", route + "/" + projectId,
+                null, owner.id(), browser.csrf()));
+
+        status(404, browser.request(
+                "GET", route + "/" + projectId,
+                null, owner.id(), null));
+    }
+
+    @Test
+    void protectsSharedRepositoryEndpointsThroughHttp()
+            throws Exception {
+
+        Browser browser = new Browser();
+        Account owner = register(browser);
+        login(browser, owner);
+
+        String workspaceId = createWorkspace(
+                browser, owner, "Protected Team");
+
+        String route = "/workspaces/"
+                + workspaceId + "/projects";
+
+        var body = Map.of(
+                "name", "TraceMind",
+                "repositoryUrl",
+                "https://github.com/example/tracemind");
+
+        Browser anonymous = new Browser();
+
+        status(401, anonymous.request(
+                "GET", route, null, null, null));
+
+        status(403, browser.request(
+                "POST", route, body, owner.id(), null));
+
+        status(401, browser.request(
+                "GET", route, null, null, null));
+
+        var created = browser.request(
+                "POST", route, body,
+                owner.id(), browser.csrf());
+
+        status(201, created);
+
+        String projectId = mapper.readTree(created.body())
+                .get("id").asString();
+
+        Browser outsiderBrowser = new Browser();
+        Account outsider = register(outsiderBrowser);
+        login(outsiderBrowser, outsider);
+
+        status(404, outsiderBrowser.request(
+                "GET", route,
+                null, outsider.id(), null));
+
+        status(404, outsiderBrowser.request(
+                "GET", route + "/" + projectId,
+                null, outsider.id(), null));
+
+        status(404, outsiderBrowser.request(
+                "POST", route, body,
+                outsider.id(), outsiderBrowser.csrf()));
+
+        status(404, outsiderBrowser.request(
+                "DELETE", route + "/" + projectId,
+                null, outsider.id(), outsiderBrowser.csrf()));
+
+        status(403, browser.request(
+                "DELETE", route + "/" + projectId,
+                null, owner.id(), null));
+
+        status(200, browser.request(
+                "GET", route + "/" + projectId,
+                null, owner.id(), null));
+    }
+
+    @Test
+    void enforcesViewerRepositoryPermissionsThroughHttp()
+            throws Exception {
+
+        Browser ownerBrowser = new Browser();
+        Account owner = register(ownerBrowser);
+        login(ownerBrowser, owner);
+
+        String workspaceId = createWorkspace(
+                ownerBrowser, owner, "Viewer Team");
+
+        String route = "/workspaces/"
+                + workspaceId + "/projects";
+
+        var body = Map.of(
+                "name", "TraceMind",
+                "repositoryUrl",
+                "https://github.com/example/tracemind");
+
+        var created = ownerBrowser.request(
+                "POST", route, body,
+                owner.id(), ownerBrowser.csrf());
+
+        status(201, created);
+
+        String projectId = mapper.readTree(created.body())
+                .get("id").asString();
+
+        Browser viewerBrowser = new Browser();
+        Account viewer = register(viewerBrowser);
+        login(viewerBrowser, viewer);
+
+        var invitation = ownerBrowser.request(
+                "POST",
+                "/workspaces/" + workspaceId + "/invitations",
+                Map.of("email", viewer.email(), "role", "VIEWER"),
+                owner.id(), ownerBrowser.csrf());
+
+        status(201, invitation);
+
+        String invitationId = mapper.readTree(invitation.body())
+                .get("id").asString();
+
+        status(200, viewerBrowser.request(
+                "POST",
+                "/workspace-invitations/" + invitationId + "/accept",
+                null, viewer.id(), viewerBrowser.csrf()));
+
+        status(200, viewerBrowser.request(
+                "GET", route, null, viewer.id(), null));
+
+        status(200, viewerBrowser.request(
+                "GET", route + "/" + projectId,
+                null, viewer.id(), null));
+
+        status(403, viewerBrowser.request(
+                "POST", route, body,
+                viewer.id(), viewerBrowser.csrf()));
+
+        status(403, viewerBrowser.request(
+                "DELETE", route + "/" + projectId,
+                null, viewer.id(), viewerBrowser.csrf()));
+    }
+
+
+    @Test
+    void protectsWorkspaceReportEndpoints() throws Exception {
+
+        Browser browser = new Browser();
+
+        Account owner = register(browser);
+        login(browser, owner);
+
+        String workspace = createWorkspace(
+                browser, owner, "Report Security Team");
+
+        String reports = "/workspaces/" + workspace + "/reports";
+
+        Browser anonymous = new Browser();
+
+        status(401, anonymous.request(
+                "GET", reports, null, null, null));
+
+        status(401, browser.request(
+                "GET", reports, null, null, null));
+
+        var response = browser.request(
+                "GET", reports, null, owner.id(), null);
+
+        status(200, response);
+
+        var body = mapper.readTree(response.body());
+
+        assertEquals(0, body.get("totalElements").asInt());
+        assertTrue(body.get("content").isArray());
+
+        assertTrue(response.headers()
+                .firstValue("Cache-Control")
+                .orElse("").contains("no-store"));
+
+        status(404, browser.request(
+                "GET", reports + "/" + java.util.UUID.randomUUID(),
+                null, owner.id(), null));
+
+        status(400, browser.request(
+                "GET", reports + "?size=51",
+                null, owner.id(), null));
+
+        status(403, browser.request(
+                "POST", reports + "/compare",
+                Map.of(
+                    "previousReportId", java.util.UUID.randomUUID(),
+                    "currentReportId", java.util.UUID.randomUUID()),
+                owner.id(), null));
+
+        status(400, browser.request(
+                "POST", reports + "/compare",
+                Map.of(),
+                owner.id(), browser.csrf()));
+
+        status(404, browser.request(
+                "POST", reports + "/compare",
+                Map.of(
+                    "previousReportId", java.util.UUID.randomUUID(),
+                    "currentReportId", java.util.UUID.randomUUID()),
+                owner.id(), browser.csrf()));
+    }
+
+    @Test
+    void preventsOutsiderWorkspaceReportAccess() throws Exception {
+
+        Browser ownerBrowser = new Browser();
+        Account owner = register(ownerBrowser);
+        login(ownerBrowser, owner);
+
+        String workspace = createWorkspace(
+                ownerBrowser, owner, "Private Reports");
+
+        Browser outsiderBrowser = new Browser();
+        Account outsider = register(outsiderBrowser);
+        login(outsiderBrowser, outsider);
+
+        String root = "/workspaces/" + workspace;
+
+        status(404, outsiderBrowser.request(
+                "GET", root + "/reports",
+                null, outsider.id(), null));
+
+        status(404, outsiderBrowser.request(
+                "GET", root + "/reports/" + java.util.UUID.randomUUID(),
+                null, outsider.id(), null));
+
+        status(404, outsiderBrowser.request(
+                "POST", root + "/reports/compare",
+                Map.of(
+                    "previousReportId", java.util.UUID.randomUUID(),
+                    "currentReportId", java.util.UUID.randomUUID()),
+                outsider.id(), outsiderBrowser.csrf()));
+
+        status(404, outsiderBrowser.request(
+                "POST",
+                root + "/projects/" + java.util.UUID.randomUUID()
+                    + "/reports/pull-request",
+                Map.of(
+                    "pullRequestNumber", 42,
+                    "includeAiReview", true),
+                outsider.id(), outsiderBrowser.csrf()));
+    }
+
+    @Test
+    void enforcesViewerReportPermissionsThroughHttp() throws Exception {
+
+        Browser ownerBrowser = new Browser();
+        Account owner = register(ownerBrowser);
+        login(ownerBrowser, owner);
+
+        String workspace = createWorkspace(
+                ownerBrowser, owner, "Viewer Reports");
+
+        Browser viewerBrowser = new Browser();
+        Account viewer = register(viewerBrowser);
+        login(viewerBrowser, viewer);
+
+        var invitation = ownerBrowser.request(
+                "POST",
+                "/workspaces/" + workspace + "/invitations",
+                Map.of(
+                    "email", viewer.email(),
+                    "role", "VIEWER"),
+                owner.id(), ownerBrowser.csrf());
+
+        status(201, invitation);
+
+        String invitationId = mapper.readTree(
+                invitation.body()).get("id").asString();
+
+        status(200, viewerBrowser.request(
+                "POST",
+                "/workspace-invitations/" + invitationId + "/accept",
+                null, viewer.id(), viewerBrowser.csrf()));
+
+        String root = "/workspaces/" + workspace;
+
+        status(200, viewerBrowser.request(
+                "GET", root + "/reports",
+                null, viewer.id(), null));
+
+        status(403, viewerBrowser.request(
+                "POST",
+                root + "/projects/" + java.util.UUID.randomUUID()
+                    + "/reports/pull-request",
+                Map.of(
+                    "pullRequestNumber", 42,
+                    "includeAiReview", true),
+                viewer.id(), viewerBrowser.csrf()));
+
+        status(404, viewerBrowser.request(
+                "POST", root + "/reports/compare",
+                Map.of(
+                    "previousReportId", java.util.UUID.randomUUID(),
+                    "currentReportId", java.util.UUID.randomUUID()),
+                viewer.id(), viewerBrowser.csrf()));
+    }
+
+
+    private Map<String, Object> workspaceReportPayload(String head) {
+
+        return Map.of(
+                "repository", "example/tracemind",
+                "analysisType", "PULL_REQUEST_INTELLIGENCE",
+                "reportVersion", "1.0",
+                "pullRequest", Map.of(
+                        "number", 42,
+                        "baseSha", "a".repeat(40),
+                        "headSha", head.repeat(40)));
+    }
+
+    @Test
+    void completesWorkspaceReportWorkflowThroughHttp()
+            throws Exception {
+
+        Browser browser = new Browser();
+        Account owner = register(browser);
+        login(browser, owner);
+
+        String workspace = createWorkspace(
+                browser, owner, "Complete Report Workflow");
+
+        String root = "/workspaces/" + workspace;
+
+        var projectResponse = browser.request(
+                "POST", root + "/projects",
+                Map.of(
+                        "name", "TraceMind",
+                        "repositoryUrl",
+                        "https://github.com/example/tracemind"),
+                owner.id(), browser.csrf());
+
+        status(201, projectResponse);
+
+        String projectId = mapper.readTree(
+                projectResponse.body()).get("id").asString();
+
+        org.mockito.Mockito.when(
+                reportIntelligence.analyze(
+                        "example", "tracemind", 42, true))
+                .thenReturn(workspaceReportPayload("b"))
+                .thenReturn(workspaceReportPayload("c"));
+
+        String generateRoute = root + "/projects/"
+                + projectId + "/reports/pull-request";
+
+        var request = Map.of(
+                "pullRequestNumber", 42,
+                "includeAiReview", true);
+
+        status(403, browser.request(
+                "POST", generateRoute,
+                request, owner.id(), null));
+
+        var first = browser.request(
+                "POST", generateRoute,
+                request, owner.id(), browser.csrf());
+
+        status(201, first);
+
+        var firstBody = mapper.readTree(first.body());
+
+        assertEquals("SAVED",
+                firstBody.get("status").asString());
+
+        String previous = firstBody.get("reportId").asString();
+
+        UUID.fromString(previous);
+
+        assertTrue(first.headers()
+                .firstValue("Cache-Control")
+                .orElse("").contains("no-store"));
+
+        var second = browser.request(
+                "POST", generateRoute,
+                request, owner.id(), browser.csrf());
+
+        status(201, second);
+
+        String current = mapper.readTree(
+                second.body()).get("reportId").asString();
+
+        assertNotEquals(previous, current);
+
+        var list = browser.request(
+                "GET", root + "/reports?size=1",
+                null, owner.id(), null);
+
+        status(200, list);
+
+        var listed = mapper.readTree(list.body());
+
+        assertEquals(2, listed.get("totalElements").asInt());
+        assertEquals(2, listed.get("totalPages").asInt());
+        assertEquals(1, listed.get("content").size());
+
+        var detail = browser.request(
+                "GET", root + "/reports/" + current,
+                null, owner.id(), null);
+
+        status(200, detail);
+
+        var saved = mapper.readTree(detail.body());
+
+        assertEquals(current, saved.get("id").asString());
+
+        assertEquals(workspace,
+                saved.get("workspaceId").asString());
+
+        assertEquals("TEAM",
+                saved.get("reportScope").asString());
+
+        assertEquals("example/tracemind",
+                saved.get("repository").asString());
+
+        assertTrue(saved.get("report").isObject());
+
+        assertEquals("c".repeat(40),
+                saved.get("report")
+                     .get("pullRequest")
+                     .get("headSha").asString());
+
+        var comparison = browser.request(
+                "POST", root + "/reports/compare",
+                Map.of(
+                        "previousReportId", previous,
+                        "currentReportId", current),
+                owner.id(), browser.csrf());
+
+        status(200, comparison);
+
+        var compared = mapper.readTree(comparison.body());
+
+        assertEquals("1.0",
+                compared.get("comparisonVersion").asString());
+
+        assertTrue(compared.get("advisoryOnly").asBoolean());
+
+        String otherWorkspace = createWorkspace(
+                browser, owner, "Separate Report Workspace");
+
+        status(404, browser.request(
+                "GET",
+                "/workspaces/" + otherWorkspace
+                    + "/reports/" + current,
+                null, owner.id(), null));
+
+        org.mockito.Mockito.verify(
+                reportIntelligence,
+                org.mockito.Mockito.times(2))
+                .analyze("example", "tracemind", 42, true);
+    }
+
 }

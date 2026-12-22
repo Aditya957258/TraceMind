@@ -100,7 +100,7 @@ class ProjectConcurrencyIntegrationTest {
                     second.get(20, TimeUnit.SECONDS));
 
             assertEquals(1L, results.stream()
-                    .filter(Boolean::booleanValue).count());
+                    .filter(Boolean.TRUE::equals).count());
 
             assertEquals(1L, results.stream()
                     .filter(result -> !result).count());

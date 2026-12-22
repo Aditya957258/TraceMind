@@ -78,7 +78,7 @@ class RepositoryIntelligenceLiveTest {
     void prioritizesActualRepositoryEvidenceWithoutRepeatedFixtures()
             throws Exception {
 
-        Map report;
+        Map<String, Object> report;
 
         try (var input = getClass().getResourceAsStream(
                 "/fixtures/repository-intelligence.json")) {
@@ -86,7 +86,9 @@ class RepositoryIntelligenceLiveTest {
             assertNotNull(input, "Repository evidence fixture missing");
 
             report = new tools.jackson.databind.ObjectMapper()
-                    .readValue(input, Map.class);
+                    .readValue(input,
+                    new tools.jackson.core.type.TypeReference<
+                            Map<String, Object>>() {});
         }
 
         var client = new OllamaClientConfiguration()

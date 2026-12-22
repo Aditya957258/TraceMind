@@ -74,6 +74,71 @@ public class SecurityConfig {
                                 "/api/v1/auth/logout"
                         ).authenticated()
 
+                        // Workspace operations
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/workspaces",
+                                "/api/v1/workspaces/*"
+                        ).hasRole("USER")
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/workspaces",
+                                "/api/v1/workspaces/*/rename"
+                        ).hasRole("USER")
+
+                        // Workspace collaboration operations
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/workspace-invitations",
+                                "/api/v1/workspaces/*/invitations",
+                                "/api/v1/workspaces/*/members"
+                        ).hasRole("USER")
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/workspaces/*/invitations",
+                                "/api/v1/workspace-invitations/*/accept",
+                                "/api/v1/workspace-invitations/*/decline",
+                                "/api/v1/workspaces/*/invitations/*/revoke",
+                                "/api/v1/workspaces/*/members/*/role"
+                        ).hasRole("USER")
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/v1/workspaces/*/members/*"
+                        ).hasRole("USER")
+
+                        // Shared workspace repository operations
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/workspaces/*/projects",
+                                "/api/v1/workspaces/*/projects/*"
+                        ).hasRole("USER")
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/workspaces/*/projects"
+                        ).hasRole("USER")
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/v1/workspaces/*/projects/*"
+                        ).hasRole("USER")
+
+
+                        // Workspace-scoped analysis reports
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/workspaces/*/reports",
+                                "/api/v1/workspaces/*/reports/*"
+                        ).hasRole("USER")
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/workspaces/*/projects/*/reports/pull-request",
+                                "/api/v1/workspaces/*/reports/compare"
+                        ).hasRole("USER")
+
                         // Owner-scoped project operations
                         .requestMatchers(
                                 HttpMethod.GET,

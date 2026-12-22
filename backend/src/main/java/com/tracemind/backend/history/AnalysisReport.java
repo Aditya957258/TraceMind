@@ -27,6 +27,10 @@ public class AnalysisReport {
     private UUID workspaceId;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "report_scope", length = 16, updatable = false)
+    private ReportScope reportScope;
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40, updatable = false)
     private AnalysisType analysisType;
 
@@ -68,8 +72,27 @@ public class AnalysisReport {
             String reportVersion,
             String reportJson) {
 
+        this(workspaceId, ReportScope.PERSONAL,
+                analysisType, repository, reference,
+                baseSha, headSha, pullRequestNumber,
+                reportVersion, reportJson);
+    }
+
+    AnalysisReport(
+            UUID workspaceId,
+            ReportScope reportScope,
+            AnalysisType analysisType,
+            String repository,
+            String reference,
+            String baseSha,
+            String headSha,
+            Integer pullRequestNumber,
+            String reportVersion,
+            String reportJson) {
+
         this.id = UUID.randomUUID();
         this.workspaceId = workspaceId;
+        this.reportScope = java.util.Objects.requireNonNull(reportScope);
         this.analysisType = analysisType;
         this.repository = repository;
         this.reference = reference;
@@ -84,6 +107,11 @@ public class AnalysisReport {
     public UUID getId() { return id; }
 
     public UUID getWorkspaceId() { return workspaceId; }
+
+    public ReportScope getReportScope() {
+        return reportScope == null
+                ? ReportScope.PERSONAL : reportScope;
+    }
 
     public AnalysisType getAnalysisType() { return analysisType; }
 

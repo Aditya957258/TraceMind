@@ -127,7 +127,7 @@ final class ReportMetricComparison {
 
         JsonNode level = metrics.path("riskLevel");
 
-        if (score == null || !level.isTextual()) {
+        if (score == null || !level.isString()) {
             return "UNKNOWN";
         }
 

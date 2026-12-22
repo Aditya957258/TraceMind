@@ -32,6 +32,19 @@ public class AnalysisReportComparisonService {
             UUID previousReportId,
             UUID currentReportId) {
 
+        return compareScoped(
+                workspaceId, ReportScope.PERSONAL,
+                previousReportId, currentReportId);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> compareScoped(
+            UUID workspaceId,
+            ReportScope scope,
+            UUID previousReportId,
+            UUID currentReportId) {
+
+        Objects.requireNonNull(scope, "Report scope is required");
         Objects.requireNonNull(workspaceId,
                 "Workspace is required");
 
@@ -47,12 +60,12 @@ public class AnalysisReportComparisonService {
         }
 
         AnalysisReport previous = historyService
-                .find(workspaceId, previousReportId)
+                .findScoped(workspaceId, scope, previousReportId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Analysis report not found"));
 
         AnalysisReport current = historyService
-                .find(workspaceId, currentReportId)
+                .findScoped(workspaceId, scope, currentReportId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Analysis report not found"));
 

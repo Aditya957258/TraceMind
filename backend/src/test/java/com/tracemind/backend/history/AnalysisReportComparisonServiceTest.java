@@ -101,10 +101,10 @@ class AnalysisReportComparisonServiceTest {
             AnalysisReport before,
             AnalysisReport after) {
 
-        when(history.find(workspace, before.getId()))
+        when(history.findScoped(workspace, ReportScope.PERSONAL, before.getId()))
                 .thenReturn(Optional.of(before));
 
-        when(history.find(workspace, after.getId()))
+        when(history.findScoped(workspace, ReportScope.PERSONAL, after.getId()))
                 .thenReturn(Optional.of(after));
 
         return service.compare(
@@ -414,14 +414,14 @@ class AnalysisReportComparisonServiceTest {
         UUID previous = UUID.randomUUID();
         UUID current = UUID.randomUUID();
 
-        when(history.find(workspace, previous))
+        when(history.findScoped(workspace, ReportScope.PERSONAL, previous))
                 .thenReturn(Optional.empty());
 
         assertThrows(NoSuchElementException.class,
                 () -> service.compare(
                         workspace, previous, current));
 
-        verify(history).find(workspace, previous);
+        verify(history).findScoped(workspace, ReportScope.PERSONAL, previous);
         verifyNoMoreInteractions(history);
     }
 

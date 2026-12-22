@@ -653,7 +653,8 @@ public class ChangeRiskAnalysisService {
                 for (Map.Entry<String, Integer> entry
                         : fileDistances.entrySet()) {
                     dependentDistances.merge(
-                            entry.getKey(), entry.getValue(), Math::min
+                            entry.getKey(), entry.getValue(),
+                            (left, right) -> Math.min(left, right)
                     );
                     maxImpactDepth = Math.max(
                             maxImpactDepth, entry.getValue()
@@ -690,7 +691,7 @@ public class ChangeRiskAnalysisService {
                     fileResult.put(
                             "maxImpactDepth",
                             fileDistances.values().stream()
-                                    .mapToInt(Integer::intValue)
+                                    .mapToInt(value -> value.intValue())
                                     .max()
                                     .orElse(0)
                     );

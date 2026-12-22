@@ -163,6 +163,7 @@ public class TestImpactAnalysisService {
                 && dependencyImpact.get("files") instanceof List<?>;
 
         if (graphAvailable
+                && dependencyImpact != null
                 && dependencyImpact.get("files")
                         instanceof List<?> impacts) {
 
@@ -194,7 +195,7 @@ public class TestImpactAnalysisService {
 
         ranked.sort(
                 Comparator.comparingInt(
-                        Recommendation::priority
+                        (Recommendation recommendation) -> recommendation.priority()
                 ).thenComparing(r -> r.file)
         );
 
@@ -224,6 +225,7 @@ public class TestImpactAnalysisService {
         unanalyzedSourceFiles.removeAll(graphAnalyzedChanges);
 
         boolean graphCoverageComplete = graphAvailable
+                && dependencyImpact != null
                 && addedSourceFiles.isEmpty()
                 && unsupportedSourceFiles.isEmpty()
                 && unanalyzedSourceFiles.isEmpty()

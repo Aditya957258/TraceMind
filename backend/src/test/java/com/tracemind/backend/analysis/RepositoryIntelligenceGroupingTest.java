@@ -10,7 +10,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 
 class RepositoryIntelligenceGroupingTest {
 
@@ -19,12 +18,14 @@ class RepositoryIntelligenceGroupingTest {
             throws Exception {
 
         var mapper = new ObjectMapper();
-        Map report;
+        Map<String, Object> report;
 
         try (var input = getClass().getResourceAsStream(
                 "/fixtures/repository-intelligence.json")) {
             assertNotNull(input);
-            report = mapper.readValue(input, Map.class);
+            report = mapper.readValue(input,
+                    new tools.jackson.core.type.TypeReference<
+                            Map<String, Object>>() {});
         }
 
         String original = mapper.writeValueAsString(report);

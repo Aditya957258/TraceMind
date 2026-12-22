@@ -47,7 +47,7 @@ public class PullRequestReportExportController {
         if (request.getContentLengthLong() > MAX_REQUEST_BYTES) {
 
             throw new ResponseStatusException(
-                    HttpStatus.PAYLOAD_TOO_LARGE,
+                    HttpStatus.CONTENT_TOO_LARGE,
                     "Report input exceeds the export limit");
         }
 
@@ -65,7 +65,7 @@ public class PullRequestReportExportController {
             if (body.length > MAX_REQUEST_BYTES) {
 
                 throw new ResponseStatusException(
-                        HttpStatus.PAYLOAD_TOO_LARGE,
+                        HttpStatus.CONTENT_TOO_LARGE,
                         "Report input exceeds the export limit");
             }
 

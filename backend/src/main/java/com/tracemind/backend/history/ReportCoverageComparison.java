@@ -176,7 +176,7 @@ final class ReportCoverageComparison {
             List<String> limitations,
             List<String> unknowns) {
 
-        if (!node.isTextual()) {
+        if (!node.isString()) {
             unknowns.add(field);
             return;
         }

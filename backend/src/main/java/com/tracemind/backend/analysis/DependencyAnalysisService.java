@@ -432,8 +432,8 @@ public class DependencyAnalysisService {
                 depth++;
             }
 
-            directDependents.sort(String::compareTo);
-            transitiveDependents.sort(String::compareTo);
+            directDependents.sort(java.util.Comparator.naturalOrder());
+            transitiveDependents.sort(java.util.Comparator.naturalOrder());
 
             Map<String, Object> fileImpact = new LinkedHashMap<>();
             fileImpact.put("directDependents", directDependents);
@@ -737,7 +737,7 @@ public class DependencyAnalysisService {
 
             return javaPackages.entrySet().stream()
                     .filter(entry -> wildcardBase.equals(entry.getValue()))
-                    .map(Map.Entry::getKey)
+                    .map(entry -> entry.getKey())
                     .filter(path -> !path.equals(sourcePath))
                     .sorted()
                     .toList();

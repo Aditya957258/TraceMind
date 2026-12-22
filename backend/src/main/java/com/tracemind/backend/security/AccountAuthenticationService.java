@@ -72,6 +72,10 @@ public class AccountAuthenticationService {
     @Transactional(readOnly = true)
     public UserIdentity currentUser(String principal) {
 
+        if (principal == null || principal.isBlank()) {
+            throw unauthorized();
+        }
+
         java.util.UUID id;
 
         try {
@@ -81,10 +85,32 @@ public class AccountAuthenticationService {
         }
 
         return repository.findById(id)
-                .filter(UserAccount::isEnabled)
+                .filter(account -> account.isEnabled())
                 .map(UserIdentity::from)
                 .orElseThrow(
                         AccountAuthenticationService::unauthorized);
+    }
+
+
+    @Transactional(readOnly = true)
+    public java.util.UUID findActiveAccountId(String inputEmail) {
+
+        String email;
+
+        try {
+            email = AccountEmail.normalize(inputEmail);
+        } catch (IllegalArgumentException failure) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid invitation email");
+        }
+
+        return repository.findByEmail(email)
+                .filter(account -> account.isEnabled())
+                .map(account -> account.getId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Invitation recipient unavailable"));
     }
 
     private static ResponseStatusException unauthorized() {

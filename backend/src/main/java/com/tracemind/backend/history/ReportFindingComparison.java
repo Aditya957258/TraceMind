@@ -189,7 +189,7 @@ final class ReportFindingComparison {
 
             groups.computeIfAbsent(
                     key, ignored -> new LinkedHashMap<>())
-                    .merge(severity, 1, Integer::sum);
+                    .merge(severity, 1, (left, right) -> left + right);
         }
 
         return new Inventory(groups, rejected, true);
@@ -200,7 +200,7 @@ final class ReportFindingComparison {
 
         JsonNode value = node.path(key);
 
-        if (!value.isTextual()) {
+        if (!value.isString()) {
             return null;
         }
 
@@ -212,7 +212,7 @@ final class ReportFindingComparison {
 
     private static int total(Map<String, Integer> counts) {
         return counts.values().stream()
-                .mapToInt(Integer::intValue)
+                .mapToInt(value -> value.intValue())
                 .sum();
     }
 }

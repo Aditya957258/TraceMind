@@ -14,8 +14,12 @@ final class RepositoryReferenceValidator {
     }
 
     static void validate(String ref, String message) {
-        boolean invalid = ref == null
-                || !SAFE_REF.matcher(ref).matches()
+        if (ref == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, message);
+        }
+
+        boolean invalid = !SAFE_REF.matcher(ref).matches()
                 || ref.startsWith("/")
                 || ref.endsWith("/")
                 || ref.contains("..")

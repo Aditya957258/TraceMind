@@ -43,6 +43,26 @@ public class AnalysisReportService {
             String reportVersion,
             Map<String, Object> report) {
 
+        return saveScoped(workspaceId, ReportScope.PERSONAL,
+                type, repositoryName, reference,
+                baseSha, headSha, pullRequestNumber,
+                reportVersion, report);
+    }
+
+    @Transactional
+    public AnalysisReport saveScoped(
+            UUID workspaceId,
+            ReportScope scope,
+            AnalysisType type,
+            String repositoryName,
+            String reference,
+            String baseSha,
+            String headSha,
+            Integer pullRequestNumber,
+            String reportVersion,
+            Map<String, Object> report) {
+
+        Objects.requireNonNull(scope, "Report scope is required");
         Objects.requireNonNull(workspaceId, "Workspace is required");
         Objects.requireNonNull(type, "Analysis type is required");
 
@@ -104,6 +124,7 @@ public class AnalysisReportService {
 
         return repository.save(new AnalysisReport(
                 workspaceId,
+                scope,
                 type,
                 normalizedRepository,
                 reference,
@@ -121,8 +142,22 @@ public class AnalysisReportService {
         Objects.requireNonNull(workspaceId);
         Objects.requireNonNull(reportId);
 
-        return repository.findByIdAndWorkspaceId(
-                reportId, workspaceId);
+        return findScoped(
+                workspaceId, ReportScope.PERSONAL, reportId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<AnalysisReport> findScoped(
+            UUID workspaceId,
+            ReportScope scope,
+            UUID reportId) {
+
+        Objects.requireNonNull(workspaceId);
+        Objects.requireNonNull(scope);
+        Objects.requireNonNull(reportId);
+
+        return repository.findScoped(
+                reportId, workspaceId, scope);
     }
 
     @Transactional(readOnly = true)
@@ -132,7 +167,21 @@ public class AnalysisReportService {
             int page,
             int size) {
 
+        return listScoped(
+                workspaceId, ReportScope.PERSONAL,
+                repositoryName, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AnalysisReportSummary> listScoped(
+            UUID workspaceId,
+            ReportScope scope,
+            String repositoryName,
+            int page,
+            int size) {
+
         Objects.requireNonNull(workspaceId);
+        Objects.requireNonNull(scope);
 
         if (page < 0 || page > MAX_PAGE_NUMBER
                 || size < 1 || size > MAX_PAGE_SIZE) {
@@ -142,17 +191,12 @@ public class AnalysisReportService {
 
         var pageable = PageRequest.of(page, size);
 
-        if (repositoryName == null) {
-            return repository
-                    .findByWorkspaceIdOrderByCreatedAtDescIdDesc(
-                            workspaceId, pageable);
-        }
-
-        return repository
-                .findByWorkspaceIdAndRepositoryOrderByCreatedAtDescIdDesc(
-                        workspaceId,
-                        normalizeRepository(repositoryName),
-                        pageable);
+        return repository.listScoped(
+                workspaceId,
+                scope,
+                repositoryName == null
+                        ? null : normalizeRepository(repositoryName),
+                pageable);
     }
 
     private static String normalizeRepository(String value) {
@@ -190,8 +234,23 @@ public class AnalysisReportService {
             int page,
             int size) {
 
-        Objects.requireNonNull(
-                workspaceId, "Workspace is required");
+        return listScopedPullRequestHistory(
+                workspaceId, ReportScope.PERSONAL,
+                repositoryName, pullRequestNumber,
+                page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AnalysisReportSummary> listScopedPullRequestHistory(
+            UUID workspaceId,
+            ReportScope scope,
+            String repositoryName,
+            int pullRequestNumber,
+            int page,
+            int size) {
+
+        Objects.requireNonNull(workspaceId);
+        Objects.requireNonNull(scope);
 
         if (pullRequestNumber <= 0) {
             throw new IllegalArgumentException(
@@ -205,13 +264,12 @@ public class AnalysisReportService {
                     "Invalid pagination");
         }
 
-        return repository
-                .findByWorkspaceIdAndRepositoryAndAnalysisTypeAndPullRequestNumberOrderByCreatedAtDescIdDesc(
-                        workspaceId,
-                        normalizeRepository(repositoryName),
-                        AnalysisType.PULL_REQUEST_INTELLIGENCE,
-                        pullRequestNumber,
-                        PageRequest.of(page, size));
+        return repository.listScopedPullRequests(
+                workspaceId,
+                scope,
+                normalizeRepository(repositoryName),
+                pullRequestNumber,
+                PageRequest.of(page, size));
     }
 
 }

@@ -72,6 +72,19 @@ public class PullRequestWorkflowService {
             int pullRequestNumber,
             Map<String, Object> report) {
 
+        return persistScoped(
+                workspaceId, ReportScope.PERSONAL,
+                owner, repository, pullRequestNumber, report);
+    }
+
+    Map<String, Object> persistScoped(
+            UUID workspaceId,
+            ReportScope scope,
+            String owner,
+            String repository,
+            int pullRequestNumber,
+            Map<String, Object> report) {
+
         if (report == null
                 || !(report.get("pullRequest")
                         instanceof Map<?, ?> pullRequest)) {
@@ -114,8 +127,20 @@ public class PullRequestWorkflowService {
         String headSha = requireSha(
                 pullRequest.get("headSha"));
 
-        AnalysisReport saved = historyService.save(
+        AnalysisReport saved = scope == ReportScope.PERSONAL
+                ? historyService.save(
+                    workspaceId,
+                    AnalysisType.PULL_REQUEST_INTELLIGENCE,
+                    expectedRepository,
+                    null,
+                    baseSha,
+                    headSha,
+                    pullRequestNumber,
+                    "1.0",
+                    report)
+                : historyService.saveScoped(
                 workspaceId,
+                scope,
                 AnalysisType.PULL_REQUEST_INTELLIGENCE,
                 expectedRepository,
                 null,
