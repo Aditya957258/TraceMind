@@ -18,10 +18,12 @@ public class CorsConfig {
                                 "http://localhost:5173",
                                 "http://localhost:5174",
                                 "http://127.0.0.1:5174",
+                                "http://127.0.0.1:5175",
                                 "https://tracemind-frontend.onrender.com"
                         )
                         .allowedMethods("GET", "POST", "DELETE", "OPTIONS")
-                        .allowedHeaders("*");
+                        .allowedHeaders("*")
+                        .allowCredentials(true);
             }
         };
     }

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
     "http://localhost:5173",
     "http://localhost:5174",
     "http://127.0.0.1:5174",
+    "http://127.0.0.1:5175",
     "https://tracemind-frontend.onrender.com"
 })
 @RequestMapping("/api/v1")

@@ -2,6 +2,8 @@ package com.tracemind.backend.project;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.security.Principal;
 
 import com.tracemind.backend.analysis.GitHubAnalysisService;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +27,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class ProjectControllerTest {
 
+    private static final UUID OWNER = UUID.randomUUID();
+
+    private static final Principal PRINCIPAL =
+            () -> OWNER.toString();
+
     private ProjectRepository projectRepository;
     private GitHubAnalysisService githubAnalysisService;
     private MockMvc mockMvc;
@@ -41,18 +48,20 @@ class ProjectControllerTest {
         mockMvc = MockMvcBuilders
                 .standaloneSetup(new ProjectController(projectRepository, githubAnalysisService))
                 .setValidator(validator)
+                .defaultRequest(
+                        get("/").principal(PRINCIPAL))
                 .build();
     }
 
     @Test
     void getAllProjectsReturnsRepositoryProjects() throws Exception {
-        Project project = new Project(
+        Project project = new Project(OWNER,
                 "TraceMind",
                 "Repository analysis platform",
                 "https://github.com/Aditya957258/TraceMind"
         );
 
-        when(projectRepository.findAll()).thenReturn(List.of(project));
+        when(projectRepository.findAllByOwnerId(OWNER)).thenReturn(List.of(project));
 
         mockMvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
@@ -105,7 +114,7 @@ class ProjectControllerTest {
 
     @Test
     void createProjectRejectsDuplicateRepositoryUrl() throws Exception {
-        when(projectRepository.existsByRepositoryUrlIgnoreCaseIn(any()))
+        when(projectRepository.existsByOwnerIdAndRepositoryUrlIgnoreCaseIn(eq(OWNER), any()))
                 .thenReturn(true);
 
         mockMvc.perform(post("/api/v1/projects")
@@ -119,7 +128,7 @@ class ProjectControllerTest {
                                 """))
                 .andExpect(status().isConflict());
 
-        verify(projectRepository).existsByRepositoryUrlIgnoreCaseIn(
+        verify(projectRepository).existsByOwnerIdAndRepositoryUrlIgnoreCaseIn(eq(OWNER),
                 eq(List.of(
                         "https://github.com/Aditya957258/Stylentra-E-Commerce-Website",
                         "https://github.com/Aditya957258/Stylentra-E-Commerce-Website/",
@@ -133,7 +142,7 @@ class ProjectControllerTest {
     @Test
     void createProjectRejectsDuplicateRepositoryUrlWithGitSuffix()
             throws Exception {
-        when(projectRepository.existsByRepositoryUrlIgnoreCaseIn(
+        when(projectRepository.existsByOwnerIdAndRepositoryUrlIgnoreCaseIn(eq(OWNER),
                 eq(List.of(
                         "https://github.com/Aditya957258/TraceMind",
                         "https://github.com/Aditya957258/TraceMind/",
@@ -219,13 +228,13 @@ class ProjectControllerTest {
     @Test
     void getConnectionStatusReturnsAccessibleForReachableRepository()
             throws Exception {
-        Project project = new Project(
+        Project project = new Project(OWNER,
                 "TraceMind",
                 "Repository analysis platform",
                 "https://github.com/Aditya957258/TraceMind"
         );
 
-        when(projectRepository.findById(1L))
+        when(projectRepository.findByIdAndOwnerId(1L, OWNER))
                 .thenReturn(Optional.of(project));
         when(githubAnalysisService.verifyRepository(
                 "Aditya957258", "TraceMind"))
@@ -242,13 +251,13 @@ class ProjectControllerTest {
     @Test
     void getConnectionStatusReturnsUnavailableForMissingGitHubRepository()
             throws Exception {
-        Project project = new Project(
+        Project project = new Project(OWNER,
                 "TraceMind",
                 null,
                 "https://github.com/Aditya957258/TraceMind"
         );
 
-        when(projectRepository.findById(1L))
+        when(projectRepository.findByIdAndOwnerId(1L, OWNER))
                 .thenReturn(Optional.of(project));
         when(githubAnalysisService.verifyRepository(
                 "Aditya957258", "TraceMind"))
@@ -262,13 +271,13 @@ class ProjectControllerTest {
     @Test
     void getConnectionStatusReturnsUnknownForNullRepositoryUrl()
             throws Exception {
-        Project project = new Project(
+        Project project = new Project(OWNER,
                 "TraceMind",
                 null,
                 null
         );
 
-        when(projectRepository.findById(4L))
+        when(projectRepository.findByIdAndOwnerId(4L, OWNER))
                 .thenReturn(Optional.of(project));
 
         mockMvc.perform(get("/api/v1/projects/4/connection-status"))
@@ -282,13 +291,13 @@ class ProjectControllerTest {
     @Test
     void getConnectionStatusReturnsUnknownForMalformedSavedUrl()
             throws Exception {
-        Project project = new Project(
+        Project project = new Project(OWNER,
                 "TraceMind",
                 null,
                 "not-a-valid-github-url"
         );
 
-        when(projectRepository.findById(1L))
+        when(projectRepository.findByIdAndOwnerId(1L, OWNER))
                 .thenReturn(Optional.of(project));
 
         mockMvc.perform(get("/api/v1/projects/1/connection-status"))
@@ -302,13 +311,13 @@ class ProjectControllerTest {
     @Test
     void getConnectionStatusAcceptsGitRepositorySuffix()
             throws Exception {
-        Project project = new Project(
+        Project project = new Project(OWNER,
                 "TraceMind",
                 null,
                 "https://github.com/Aditya957258/TraceMind.git"
         );
 
-        when(projectRepository.findById(2L))
+        when(projectRepository.findByIdAndOwnerId(2L, OWNER))
                 .thenReturn(Optional.of(project));
         when(githubAnalysisService.verifyRepository(
                 "Aditya957258", "TraceMind"))
@@ -338,13 +347,13 @@ class ProjectControllerTest {
         );
 
         for (int index = 0; index < invalidUrls.size(); index++) {
-            Project project = new Project(
+            Project project = new Project(OWNER,
                     "Invalid Repository",
                     null,
                     invalidUrls.get(index)
             );
 
-            when(projectRepository.findById((long) index + 10))
+            when(projectRepository.findByIdAndOwnerId((long) index + 10, OWNER))
                     .thenReturn(Optional.of(project));
 
             mockMvc.perform(get(
@@ -361,13 +370,13 @@ class ProjectControllerTest {
     @Test
     void getConnectionStatusPreservesUnknownGitHubResult()
             throws Exception {
-        Project project = new Project(
+        Project project = new Project(OWNER,
                 "TraceMind",
                 null,
                 "https://github.com/Aditya957258/TraceMind"
         );
 
-        when(projectRepository.findById(3L))
+        when(projectRepository.findByIdAndOwnerId(3L, OWNER))
                 .thenReturn(Optional.of(project));
         when(githubAnalysisService.verifyRepository(
                 "Aditya957258", "TraceMind"))
@@ -384,7 +393,7 @@ class ProjectControllerTest {
     @Test
     void getConnectionStatusReturnsNotFoundForMissingProject()
             throws Exception {
-        when(projectRepository.findById(999L))
+        when(projectRepository.findByIdAndOwnerId(999L, OWNER))
                 .thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/projects/999/connection-status"))
@@ -396,23 +405,82 @@ class ProjectControllerTest {
 
     @Test
     void deleteProjectDeletesExistingProject() throws Exception {
-        when(projectRepository.existsById(1L)).thenReturn(true);
+        when(projectRepository.deleteByIdAndOwnerId(1L, OWNER))
+                .thenReturn(1L);
 
         mockMvc.perform(delete("/api/v1/projects/1"))
                 .andExpect(status().isNoContent());
 
-        verify(projectRepository).deleteById(1L);
+        verify(projectRepository).deleteByIdAndOwnerId(1L, OWNER);
     }
 
     @Test
     void deleteProjectReturnsNotFoundForMissingProject()
             throws Exception {
-        when(projectRepository.existsById(999L)).thenReturn(false);
+        when(projectRepository.deleteByIdAndOwnerId(999L, OWNER))
+                .thenReturn(0L);
 
         mockMvc.perform(delete("/api/v1/projects/999"))
                 .andExpect(status().isNotFound());
 
-        verify(projectRepository, never()).deleteById(999L);
+        verify(projectRepository, never()).deleteById(any());
+    }
+
+    @Test
+    void deniesConnectionStatusForAnotherOwner()
+            throws Exception {
+
+        UUID other = UUID.randomUUID();
+
+        when(projectRepository.findByIdAndOwnerId(1L, other))
+                .thenReturn(Optional.empty());
+
+        mockMvc.perform(
+                get("/api/v1/projects/1/connection-status")
+                        .principal(() -> other.toString()))
+                .andExpect(status().isNotFound());
+
+        verify(githubAnalysisService, never())
+                .verifyRepository(any(), any());
+    }
+
+    @Test
+    void deniesDeletionForAnotherOwner()
+            throws Exception {
+
+        UUID other = UUID.randomUUID();
+
+        when(projectRepository.deleteByIdAndOwnerId(1L, other))
+                .thenReturn(0L);
+
+        mockMvc.perform(
+                delete("/api/v1/projects/1")
+                        .principal(() -> other.toString()))
+                .andExpect(status().isNotFound());
+
+        verify(projectRepository)
+                .deleteByIdAndOwnerId(1L, other);
+
+        verify(projectRepository, never()).deleteById(any());
+    }
+
+    @Test
+    void listsOnlyAuthenticatedOwnersProjects()
+            throws Exception {
+
+        UUID other = UUID.randomUUID();
+
+        when(projectRepository.findAllByOwnerId(other))
+                .thenReturn(List.of());
+
+        mockMvc.perform(
+                get("/api/v1/projects")
+                        .principal(() -> other.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        verify(projectRepository).findAllByOwnerId(other);
+        verify(projectRepository, never()).findAll();
     }
 
     private void assertInvalidProject(String requestBody)

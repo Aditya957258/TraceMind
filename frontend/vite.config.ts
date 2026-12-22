@@ -4,4 +4,13 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: {
+    proxy: {
+      '/api': {
+        target: process.env.TRACEMIND_DEV_API_TARGET
+          || 'http://localhost:8082',
+        changeOrigin: true,
+      },
+    },
+  },
 })

@@ -1,3 +1,4 @@
+import { apiRequest, type UserIdentity } from "./sessionApi";
 import RepositoryIntelligence from "./RepositoryIntelligence";
 import PullRequestIntelligence from "./PullRequestIntelligence";
 import {
@@ -13,12 +14,6 @@ import {
 import "./App.css";
 
 const DependencyGraph = lazy(() => import("./DependencyGraph"));
-
-const API_BASE =
-  import.meta.env.VITE_API_BASE_URL ??
-  (import.meta.env.DEV
-    ? "http://localhost:8081/api/v1"
-    : "https://tracemind-api-aditya-5ivx.onrender.com/api/v1");
 
 const GITHUB_REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+$/;
 
@@ -201,13 +196,6 @@ type ChangeRiskResult = {
   aiAnalysis?: AiAnalysis;
   dependencyImpact: DependencyImpact;
   note: string;
-};
-
-type ApiErrorResponse = {
-  status?: number;
-  error?: string;
-  message?: string;
-  messages?: Record<string, string>;
 };
 
 type FormMessageType = "success" | "error";
@@ -644,163 +632,6 @@ function readStoredValue<T>(
   }
 }
 
-async function readResponse(
-  response: Response,
-): Promise<unknown> {
-  const text = await response.text();
-
-  if (!text.trim()) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-function getErrorMessage(
-  data: unknown,
-  status: number,
-): string {
-  if (isRecord(data)) {
-    const apiError = data as ApiErrorResponse;
-
-    if (isRecord(apiError.messages)) {
-      const messages = Object.values(apiError.messages).filter(
-        (item): item is string =>
-          typeof item === "string" && item.trim().length > 0,
-      );
-
-      if (messages.length > 0) {
-        return messages.join(" ");
-      }
-    }
-
-    if (
-      typeof apiError.message === "string" &&
-      apiError.message.trim()
-    ) {
-      return apiError.message;
-    }
-
-    if (
-      typeof apiError.error === "string" &&
-      apiError.error.trim()
-    ) {
-      return apiError.error;
-    }
-  }
-
-  if (typeof data === "string" && data.trim()) {
-    return data.slice(0, 500);
-  }
-
-  if (status === 400) {
-    return "Invalid request. Check the submitted information.";
-  }
-
-  if (status === 401 || status === 403) {
-    return "Access denied. Check the API permissions and GitHub access limits.";
-  }
-
-  if (status === 404) {
-    return "The requested resource was not found. Verify the endpoint and resource ID.";
-  }
-
-  if (status === 405) {
-    return "This HTTP method is not supported by the backend endpoint.";
-  }
-
-  if (status === 409) {
-    return "This resource already exists or conflicts with existing data.";
-  }
-
-  if (status === 429) {
-    return "Too many requests. Please wait and try again.";
-  }
-
-  if (status >= 500) {
-    return "The backend encountered an error. Check the backend logs and try again.";
-  }
-
-  return `Request failed (HTTP ${status}). Please try again.`;
-}
-
-async function apiRequest(
-  path: string,
-  init?: RequestInit,
-): Promise<unknown> {
-  const controller = new AbortController();
-  const timeoutMs = path.startsWith("/pull-request-intelligence/")
-    ? 420_000
-    : path.startsWith("/repository-intelligence/")
-      ? 300_000
-      : 30_000;
-  let timedOut = false;
-
-  const timeoutId = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
-  const callerSignal = init?.signal;
-  const abortFromCaller = () => controller.abort();
-
-  if (callerSignal?.aborted) {
-    controller.abort();
-  } else {
-    callerSignal?.addEventListener("abort", abortFromCaller, {
-      once: true,
-    });
-  }
-
-  try {
-    let response: Response;
-    let data: unknown;
-
-    try {
-      response = await fetch(`${API_BASE}${path}`, {
-        ...init,
-        signal: controller.signal,
-        headers: {
-          Accept: "application/json",
-          ...(init?.body
-            ? { "Content-Type": "application/json" }
-            : {}),
-          ...init?.headers,
-        },
-      });
-
-      data = await readResponse(response);
-    } catch {
-      if (timedOut) {
-        throw new Error(
-          `The request timed out after ${timeoutMs / 1000} seconds. Please try again later.`,
-        );
-      }
-
-      if (callerSignal?.aborted) {
-        throw new Error("The request was cancelled.");
-      }
-
-      throw new Error(
-        "Could not reach the TraceMind API. Check your internet connection, backend availability, and CORS configuration.",
-      );
-    }
-
-    if (!response.ok) {
-      throw new Error(getErrorMessage(data, response.status));
-    }
-
-    return data;
-  } finally {
-    clearTimeout(timeoutId);
-    callerSignal?.removeEventListener("abort", abortFromCaller);
-  }
-}
-
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) {
     return "Unknown size";
@@ -875,7 +706,41 @@ function findImpactedFiles(
   );
 }
 
-function App() {
+type AppProps = {
+  user: UserIdentity;
+  onLogout: () => Promise<void>;
+};
+
+function App({ user, onLogout }: AppProps) {
+  const initials = user.displayName
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+
+  async function handleLogout() {
+    if (loggingOut) return;
+
+    setLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      await onLogout();
+    } catch (failure) {
+      setLogoutError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not sign out.",
+      );
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [healthError, setHealthError] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -906,13 +771,13 @@ function App() {
   const [repositoryUrl, setRepositoryUrl] = useState("");
 
   const [analysisUrl, setAnalysisUrl] = useState(() =>
-    readStoredValue("tracemind.analysisUrl", "", isString),
+    readStoredValue(`tracemind.${user.id}.analysisUrl`, "", isString),
   );
 
   const [analysis, setAnalysis] =
     useState<RepositoryAnalysis | null>(() =>
       readStoredValue(
-        "tracemind.analysis",
+        `tracemind.${user.id}.analysis`,
         null,
         (value): value is RepositoryAnalysis | null =>
           value === null || isRepositoryAnalysis(value),
@@ -920,13 +785,13 @@ function App() {
     );
 
   const [structureUrl, setStructureUrl] = useState(() =>
-    readStoredValue("tracemind.structureUrl", "", isString),
+    readStoredValue(`tracemind.${user.id}.structureUrl`, "", isString),
   );
 
   const [structure, setStructure] =
     useState<RepositoryStructure | null>(() =>
       readStoredValue(
-        "tracemind.structure",
+        `tracemind.${user.id}.structure`,
         null,
         (value): value is RepositoryStructure | null =>
           value === null || isRepositoryStructure(value),
@@ -966,11 +831,11 @@ function App() {
       }
     };
 
-    save("tracemind.analysisUrl", analysisUrl);
-    save("tracemind.analysis", analysis);
-    save("tracemind.structureUrl", structureUrl);
-    save("tracemind.structure", structure);
-  }, [analysisUrl, analysis, structureUrl, structure]);
+    save(`tracemind.${user.id}.analysisUrl`, analysisUrl);
+    save(`tracemind.${user.id}.analysis`, analysis);
+    save(`tracemind.${user.id}.structureUrl`, structureUrl);
+    save(`tracemind.${user.id}.structure`, structure);
+  }, [analysisUrl, analysis, structureUrl, structure, user.id]);
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
@@ -1589,7 +1454,7 @@ function App() {
         </a>
 
         <div className="workspace-switcher">
-          <span className="workspace-avatar">AK</span>
+          <span className="workspace-avatar">{initials}</span>
           <span className="workspace-copy">
             <strong>Personal workspace</strong>
             <small>Free workspace</small>
@@ -1597,6 +1462,7 @@ function App() {
           <span className="switcher-arrow">⌄</span>
         </div>
 
+        <div className="sidebar-scroll">
         <p className="nav-label">WORKSPACE</p>
 
         <nav className="sidebar-nav">
@@ -1655,6 +1521,8 @@ function App() {
           </a>
         </nav>
 
+        </div>
+
         <div className="sidebar-bottom">
           <div className="sidebar-status">
             <span
@@ -1669,15 +1537,26 @@ function App() {
           </div>
 
           <div className="profile-row">
-            <div className="profile-avatar">AK</div>
+            <div className="profile-avatar">{initials}</div>
             <div className="profile-copy">
-              <strong>Aditya Kumar</strong>
-              <span>Full-Stack Developer</span>
+              <strong>{user.displayName}</strong>
+              <span title={user.email}>{user.email}</span>
               <small>Personal account</small>
             </div>
-            <span className="profile-menu" title="Personal workspace">
-              ···
-            </span>
+          </div>
+
+          <div className="sidebar-account-actions">
+            <button
+              type="button"
+              className="auth-logout-button"
+              disabled={loggingOut}
+              onClick={() => void handleLogout()}
+            >
+              {loggingOut ? "Signing out..." : "Sign out"}
+            </button>
+            {logoutError && (
+              <small role="alert">{logoutError}</small>
+            )}
           </div>
         </div>
       </aside>
@@ -3060,11 +2939,11 @@ function App() {
 
           <RepositoryIntelligence
             repositoryUrl={analysisUrl}
-            request={(path) => apiRequest(path)}
+            request={apiRequest}
           />
 
           <PullRequestIntelligence
-            request={(path) => apiRequest(path)}
+            request={apiRequest}
           />
 
           <section className="repositories-section" id="projects">
@@ -3240,7 +3119,7 @@ function App() {
               </p>
               <div className="form-note">
                 <span>⌁</span>
-                Your project details are stored in your PostgreSQL database.
+                Your project details are securely stored in your workspace.
               </div>
             </div>
 

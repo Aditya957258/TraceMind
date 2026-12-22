@@ -2,9 +2,12 @@ package com.tracemind.backend.project;
 
 import java.net.URI;
 import java.util.List;
+import java.util.UUID;
+import java.security.Principal;
 
 import com.tracemind.backend.analysis.GitHubAnalysisService;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +30,7 @@ import jakarta.validation.constraints.Size;
     "http://localhost:5173",
     "http://localhost:5174",
     "http://127.0.0.1:5174",
+    "http://127.0.0.1:5175",
     "https://tracemind-frontend.onrender.com"
 })
 public class ProjectController {
@@ -43,16 +47,16 @@ public class ProjectController {
 
     // Get all projects
     @GetMapping
-    public List<Project> getAllProjects() {
-        return projectRepository.findAll();
+    public List<Project> getAllProjects(Principal principal) {
+        return projectRepository.findAllByOwnerId(ownerId(principal));
     }
 
     // Verify GitHub repository accessibility on demand
     @GetMapping("/{id}/connection-status")
     public ConnectionStatusResponse getConnectionStatus(
-            @PathVariable Long id) {
+            @PathVariable Long id, Principal principal) {
 
-        Project project = projectRepository.findById(id)
+        Project project = projectRepository.findByIdAndOwnerId(id, ownerId(principal))
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Project not found"
@@ -109,12 +113,31 @@ public class ProjectController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Project createProject(
-            @Valid @RequestBody CreateProjectRequest request) {
+            @Valid @RequestBody CreateProjectRequest request,
+            Principal principal) {
+
+        UUID owner = ownerId(principal);
 
         String repositoryUrl = request.repositoryUrl()
                 .trim()
                 .replaceAll("/+$", "")
                 .replaceFirst("(?i)\\.git$", "");
+
+        String repositoryName = repositoryUrl.substring(
+                repositoryUrl.lastIndexOf('/') + 1);
+
+        if (repositoryUrl.length() > 255
+                || repositoryName.isBlank()
+                || repositoryName.equals(".")
+                || repositoryName.equals("..")
+                || repositoryUrl.substring(
+                    "https://github.com/".length()
+                ).split("/", -1).length != 2) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid GitHub repository URL");
+        }
 
         List<String> equivalentRepositoryUrls = List.of(
                 repositoryUrl,
@@ -123,7 +146,7 @@ public class ProjectController {
                 repositoryUrl + ".git/"
         );
 
-        if (projectRepository.existsByRepositoryUrlIgnoreCaseIn(
+        if (projectRepository.existsByOwnerIdAndRepositoryUrlIgnoreCaseIn(owner,
                 equivalentRepositoryUrls)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -132,6 +155,7 @@ public class ProjectController {
         }
 
         Project project = new Project(
+                owner,
                 request.name().trim(),
                 request.description() == null
                         ? null
@@ -139,22 +163,47 @@ public class ProjectController {
                 repositoryUrl
         );
 
-        return projectRepository.save(project);
+        try {
+            return projectRepository.save(project);
+        } catch (DataIntegrityViolationException failure) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Project creation conflicts with existing data",
+                    failure);
+        }
     }
 
     // Delete a project by ID
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteProject(@PathVariable Long id) {
+    public void deleteProject(@PathVariable Long id, Principal principal) {
 
-        if (!projectRepository.existsById(id)) {
+        if (projectRepository.deleteByIdAndOwnerId(
+                id, ownerId(principal)) == 0) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
                     "Project not found"
             );
         }
 
-        projectRepository.deleteById(id);
+
+    }
+
+    private static UUID ownerId(Principal principal) {
+
+        if (principal == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Authentication required");
+        }
+
+        try {
+            return UUID.fromString(principal.getName());
+        } catch (IllegalArgumentException failure) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Invalid authenticated identity");
+        }
     }
 
     // Request validation
