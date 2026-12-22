@@ -19,7 +19,7 @@ import type {
 import "./PullRequestIntelligence.css";
 
 type Props = {
-  request: (path: string) => Promise<unknown>;
+  request: (path: string, init?: RequestInit) => Promise<unknown>;
 };
 
 function Metric({
@@ -630,6 +630,9 @@ export default function PullRequestIntelligence({
   const [includeAi, setIncludeAi] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const exportBusy = useRef(false);
   const [report, setReport] =
     useState<PullRequestReport | null>(null);
   const [target, setTarget] =
@@ -642,11 +645,12 @@ export default function PullRequestIntelligence({
   ) {
     event.preventDefault();
 
-    if (busy.current) return;
+    if (busy.current || exportBusy.current) return;
 
     busy.current = true;
     setLoading(true);
     setError("");
+    setExportError("");
     setReport(null);
     setTarget(null);
 
@@ -676,6 +680,71 @@ export default function PullRequestIntelligence({
     } finally {
       busy.current = false;
       setLoading(false);
+    }
+  }
+
+  async function downloadReport() {
+    if (!report || !target || exportBusy.current || busy.current) {
+      return;
+    }
+
+    exportBusy.current = true;
+    setExporting(true);
+    setExportError("");
+
+    try {
+      const result = record(await request(
+        "/report-exports/pull-request",
+        {
+          method: "POST",
+          body: JSON.stringify(report),
+        }
+      ));
+
+      if (
+        typeof result.markdown !== "string" ||
+        !result.markdown.startsWith(
+          "# TraceMind — Pull Request Review"
+        ) ||
+        new TextEncoder().encode(result.markdown).length >
+          512 * 1024
+      ) {
+        throw new Error("Invalid report export response.");
+      }
+
+      const filename =
+        `${target.owner}-${target.repository}` +
+        `-pr-${target.number}-review.md`;
+
+      const blob = new Blob(
+        [result.markdown],
+        { type: "text/markdown;charset=utf-8" }
+      );
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      try {
+        link.href = objectUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(
+          () => URL.revokeObjectURL(objectUrl),
+          1000
+        );
+      }
+    } catch (failure) {
+      setExportError(
+        failure instanceof Error
+          ? failure.message
+          : "Report export failed."
+      );
+    } finally {
+      exportBusy.current = false;
+      setExporting(false);
     }
   }
 
@@ -732,7 +801,7 @@ export default function PullRequestIntelligence({
         <button
           className="pri-button"
           type="submit"
-          disabled={loading}
+          disabled={loading || exporting}
         >
           {loading ? "Analyzing..." : "Analyze pull request"}
         </button>
@@ -801,6 +870,24 @@ export default function PullRequestIntelligence({
             </div>
 
             <h3>{display(pr.title)}</h3>
+
+            <button
+              type="button"
+              className="pri-secondary-button"
+              disabled={exporting || loading}
+              onClick={downloadReport}
+            >
+              {exporting
+                ? "Preparing report..."
+                : "Download Review Report (.md)"}
+            </button>
+
+            {exportError && (
+              <div className="pri-error" role="alert">
+                <strong>Report export unavailable</strong>
+                <p>{exportError}</p>
+              </div>
+            )}
 
             <div className="pri-revisions">
               <span>
