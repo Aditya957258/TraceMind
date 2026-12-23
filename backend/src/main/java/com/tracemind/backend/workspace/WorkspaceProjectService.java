@@ -18,15 +18,18 @@ public class WorkspaceProjectService {
     private final WorkspaceProjectRepository projects;
     private final WorkspaceService authorization;
     private final EntityManager entityManager;
+    private final WorkspaceEventService events;
 
     public WorkspaceProjectService(
             WorkspaceProjectRepository projects,
             WorkspaceService authorization,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            WorkspaceEventService events) {
 
         this.projects = projects;
         this.authorization = authorization;
         this.entityManager = entityManager;
+        this.events = events;
     }
 
     @Transactional
@@ -71,8 +74,19 @@ public class WorkspaceProjectService {
                 canonicalUrl,
                 UUID.fromString(principal));
 
-        return WorkspaceProjectSummary.from(
-                projects.saveAndFlush(project));
+        WorkspaceProject saved =
+                projects.saveAndFlush(project);
+
+        WorkspaceProjectSummary result =
+                WorkspaceProjectSummary.from(saved);
+
+        events.recordActivity(
+                workspaceId,
+                UUID.fromString(principal),
+                WorkspaceEventType.REPOSITORY_ADDED,
+                result.id());
+
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -128,6 +142,12 @@ public class WorkspaceProjectService {
 
         projects.delete(
                 findProject(workspaceId, projectId));
+
+        events.recordActivity(
+                workspaceId,
+                UUID.fromString(principal),
+                WorkspaceEventType.REPOSITORY_REMOVED,
+                projectId);
     }
 
     private WorkspaceProject findProject(

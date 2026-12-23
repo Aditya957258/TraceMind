@@ -23,19 +23,22 @@ public class WorkspaceCollaborationService {
     private final WorkspaceInvitationRepository invitations;
     private final AccountAuthenticationService accounts;
     private final EntityManager entityManager;
+    private final WorkspaceEventService events;
 
     public WorkspaceCollaborationService(
             WorkspaceRepository workspaces,
             WorkspaceMemberRepository members,
             WorkspaceInvitationRepository invitations,
             AccountAuthenticationService accounts,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            WorkspaceEventService events) {
 
         this.workspaces = workspaces;
         this.members = members;
         this.invitations = invitations;
         this.accounts = accounts;
         this.entityManager = entityManager;
+        this.events = events;
     }
 
     public WorkspaceInvitationSummary invite(
@@ -83,6 +86,11 @@ public class WorkspaceCollaborationService {
                         user(recipient),
                         user(actor),
                         role));
+
+        events.notifyUser(
+                recipient, workspaceId, actor,
+                WorkspaceEventType.INVITATION_RECEIVED,
+                invitation.getId());
 
         return summary(invitation);
     }
@@ -176,6 +184,16 @@ public class WorkspaceCollaborationService {
 
         invitation.respond(InvitationStatus.ACCEPTED, now);
 
+        events.recordActivity(
+                workspaceId, actor,
+                WorkspaceEventType.INVITATION_ACCEPTED,
+                actor);
+
+        events.notifyUser(
+                inviterId, workspaceId, actor,
+                WorkspaceEventType.INVITATION_ACCEPTED,
+                invitation.getId());
+
         return summary(invitation);
     }
 
@@ -197,6 +215,13 @@ public class WorkspaceCollaborationService {
         requirePending(invitation, now);
 
         invitation.respond(InvitationStatus.DECLINED, now);
+
+        events.notifyUser(
+                invitation.getInviterId(),
+                invitation.getWorkspaceId(),
+                actor,
+                WorkspaceEventType.INVITATION_DECLINED,
+                invitation.getId());
 
         return summary(invitation);
     }
@@ -228,6 +253,12 @@ public class WorkspaceCollaborationService {
         requirePending(invitation, now);
 
         invitation.respond(InvitationStatus.REVOKED, now);
+
+        events.notifyUser(
+                invitation.getRecipientId(),
+                workspaceId, actor,
+                WorkspaceEventType.INVITATION_REVOKED,
+                invitation.getId());
 
         return summary(invitation);
     }
@@ -272,6 +303,16 @@ public class WorkspaceCollaborationService {
         if (target.getRole() != next) {
             revokeIssuedInvitations(workspaceId, targetUserId);
             target.changeRole(next);
+
+            events.recordActivity(
+                    workspaceId, actor,
+                    WorkspaceEventType.MEMBER_ROLE_CHANGED,
+                    targetUserId);
+
+            events.notifyUser(
+                    targetUserId, workspaceId, actor,
+                    WorkspaceEventType.MEMBER_ROLE_CHANGED,
+                    targetUserId);
         }
 
         return memberSummary(target);
@@ -301,6 +342,16 @@ public class WorkspaceCollaborationService {
         revokeIssuedInvitations(workspaceId, targetUserId);
 
         members.delete(target);
+
+        events.recordActivity(
+                workspaceId, actor,
+                WorkspaceEventType.MEMBER_REMOVED,
+                targetUserId);
+
+        events.notifyUser(
+                targetUserId, workspaceId, actor,
+                WorkspaceEventType.MEMBER_REMOVED,
+                targetUserId);
     }
 
     private void revokeIssuedInvitations(

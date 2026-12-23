@@ -20,17 +20,20 @@ public class WorkspaceService {
     private final WorkspaceMemberRepository members;
     private final AccountAuthenticationService accounts;
     private final EntityManager entityManager;
+    private final WorkspaceEventService events;
 
     public WorkspaceService(
             WorkspaceRepository workspaces,
             WorkspaceMemberRepository members,
             AccountAuthenticationService accounts,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            WorkspaceEventService events) {
 
         this.workspaces = workspaces;
         this.members = members;
         this.accounts = accounts;
         this.entityManager = entityManager;
+        this.events = events;
     }
 
     @Transactional
@@ -50,6 +53,12 @@ public class WorkspaceService {
                 workspace,
                 user,
                 WorkspaceRole.OWNER));
+
+        events.recordActivity(
+                workspace.getId(),
+                userId,
+                WorkspaceEventType.WORKSPACE_CREATED,
+                workspace.getId());
 
         return summary(workspace, WorkspaceRole.OWNER);
     }
@@ -152,7 +161,17 @@ public class WorkspaceService {
             throw forbidden();
         }
 
-        workspace.rename(validName(name));
+        String nextName = validName(name);
+
+        if (!workspace.getName().equals(nextName)) {
+            workspace.rename(nextName);
+
+            events.recordActivity(
+                    workspaceId,
+                    userId,
+                    WorkspaceEventType.WORKSPACE_RENAMED,
+                    workspaceId);
+        }
 
         return summary(workspace, member.getRole());
     }

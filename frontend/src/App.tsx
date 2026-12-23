@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import WorkspaceDashboard from "./WorkspaceDashboard";
+import NotificationCenter from "./NotificationCenter";
 import "./App.css";
 
 const DependencyGraph = lazy(() => import("./DependencyGraph"));
@@ -1578,6 +1579,7 @@ function App({ user, onLogout }: AppProps) {
           </div>
 
           <div className="topbar-actions">
+            <NotificationCenter />
             <span className={`api-badge ${health ? "connected" : ""}`}>
               <span className="status-dot" />
               {health

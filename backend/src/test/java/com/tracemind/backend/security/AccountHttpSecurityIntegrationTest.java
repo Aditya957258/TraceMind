@@ -1576,4 +1576,184 @@ class AccountHttpSecurityIntegrationTest {
                 .analyze("example", "tracemind", 42, true);
     }
 
+
+    @Test
+    void protectsNotificationEndpoints() throws Exception {
+
+        var anonymous = new Browser();
+        String id = UUID.randomUUID().toString();
+
+        status(401, anonymous.request(
+                "GET", "/notifications", null, null, null));
+
+        status(401, anonymous.request(
+                "GET", "/notifications/unread-count",
+                null, null, null));
+
+        status(401, anonymous.request(
+                "GET", "/workspaces/" + id + "/activity",
+                null, null, null));
+
+        status(401, anonymous.request(
+                "POST", "/notifications/" + id + "/read",
+                null, null, anonymous.csrf()));
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        status(401, browser.request(
+                "GET", "/notifications", null, null, null));
+
+        status(401, browser.request(
+                "GET", "/notifications", null, id, null));
+
+        status(400, browser.request(
+                "GET", "/notifications?size=51",
+                null, account.id(), null));
+
+        status(400, browser.request(
+                "GET", "/notifications?page=-1",
+                null, account.id(), null));
+    }
+
+    @Test
+    void protectsPrivateNotificationsThroughHttp()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var owner = register(first);
+        var recipient = register(second);
+
+        login(first, owner);
+        login(second, recipient);
+
+        String workspace = createWorkspace(
+                first, owner, "Notification Team");
+
+        inviteMember(
+                first, owner, workspace, recipient, "VIEWER");
+
+        var inbox = second.request(
+                "GET", "/notifications",
+                null, recipient.id(), null);
+
+        status(200, inbox);
+
+        assertTrue(inbox.headers()
+                .firstValue("Cache-Control")
+                .orElse("").contains("no-store"));
+
+        var body = mapper.readTree(inbox.body());
+
+        assertEquals(1, body.get("totalElements").asInt());
+
+        var notification = body.get("content").get(0);
+
+        assertEquals("INVITATION_RECEIVED",
+                notification.get("eventType").asString());
+
+        String route = "/notifications/"
+                + notification.get("id").asString() + "/read";
+
+        var ownerInbox = first.request(
+                "GET", "/notifications",
+                null, owner.id(), null);
+
+        status(200, ownerInbox);
+
+        assertEquals(0, mapper.readTree(ownerInbox.body())
+                .get("totalElements").asInt());
+
+        status(404, first.request(
+                "POST", route,
+                null, owner.id(), first.csrf()));
+
+        status(403, second.request(
+                "POST", route,
+                null, recipient.id(), null));
+
+        status(401, second.request(
+                "POST", route,
+                null, owner.id(), second.csrf()));
+
+        var read = second.request(
+                "POST", route,
+                null, recipient.id(), second.csrf());
+
+        status(200, read);
+
+        assertFalse(mapper.readTree(read.body())
+                .get("readAt").isNull());
+
+        var count = second.request(
+                "GET", "/notifications/unread-count",
+                null, recipient.id(), null);
+
+        status(200, count);
+
+        assertEquals(0, mapper.readTree(count.body())
+                .get("unreadCount").asInt());
+    }
+
+    @Test
+    void protectsWorkspaceActivityThroughHttp()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var owner = register(first);
+        var viewer = register(second);
+
+        login(first, owner);
+        login(second, viewer);
+
+        String workspace = createWorkspace(
+                first, owner, "Activity Team");
+
+        String route = "/workspaces/" + workspace + "/activity";
+
+        var created = first.request(
+                "GET", route, null, owner.id(), null);
+
+        status(200, created);
+
+        assertEquals(1, mapper.readTree(created.body())
+                .get("totalElements").asInt());
+
+        assertTrue(created.headers()
+                .firstValue("Cache-Control")
+                .orElse("").contains("no-store"));
+
+        status(404, second.request(
+                "GET", route, null, viewer.id(), null));
+
+        String invitation = inviteMember(
+                first, owner, workspace, viewer, "VIEWER");
+
+        status(200, second.request(
+                "POST",
+                "/workspace-invitations/" + invitation + "/accept",
+                null, viewer.id(), second.csrf()));
+
+        var activity = second.request(
+                "GET", route, null, viewer.id(), null);
+
+        status(200, activity);
+
+        assertEquals(2, mapper.readTree(activity.body())
+                .get("totalElements").asInt());
+
+        status(204, first.request(
+                "DELETE",
+                "/workspaces/" + workspace + "/members/" + viewer.id(),
+                null, owner.id(), first.csrf()));
+
+        status(404, second.request(
+                "GET", route, null, viewer.id(), null));
+    }
+
 }

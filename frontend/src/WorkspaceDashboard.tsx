@@ -7,6 +7,7 @@ import {
 import WorkspaceMembers from "./WorkspaceMembers";
 import WorkspaceRepositories from "./WorkspaceRepositories";
 import WorkspaceReports from "./WorkspaceReports";
+import WorkspaceActivity from "./WorkspaceActivity";
 import "./WorkspaceDashboard.css";
 
 type WorkspaceData = {
@@ -309,21 +310,28 @@ export default function WorkspaceDashboard() {
 
       {selected && (
         <WorkspaceMembers
-          key={`${selected.id}:${selected.role}`}
+          key={`members:${selected.id}:${selected.role}`}
           workspace={selected}
         />
       )}
 
       {selected && (
         <WorkspaceRepositories
-          key={`${selected.id}:${selected.role}`}
+          key={`repositories:${selected.id}:${selected.role}`}
           workspace={selected}
         />
       )}
 
       {selected && (
         <WorkspaceReports
-          key={`${selected.id}:${selected.role}`}
+          key={`reports:${selected.id}:${selected.role}`}
+          workspace={selected}
+        />
+      )}
+
+      {selected && (
+        <WorkspaceActivity
+          key={`activity:${selected.id}:${selected.role}`}
           workspace={selected}
         />
       )}

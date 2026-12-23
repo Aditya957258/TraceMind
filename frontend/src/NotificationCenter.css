@@ -1,0 +1,107 @@
+.tm-notifications {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.tm-notification-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border, #242835);
+  border-radius: 10px;
+  background: var(--panel, #10131b);
+  color: var(--text, #e8eaf2);
+  cursor: pointer;
+}
+
+.tm-notification-trigger:hover {
+  border-color: var(--purple, #a78bfa);
+}
+
+.tm-notification-badge {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 18px;
+  padding: 2px 4px;
+  border-radius: 12px;
+  background: #a78bfa;
+  color: #10131b;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.tm-notification-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 100;
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--border, #242835);
+  border-radius: 14px;
+  background: var(--panel, #10131b);
+  color: var(--text, #e8eaf2);
+  box-shadow: 0 16px 48px #0008;
+}
+
+.tm-notification-heading,
+.tm-notification-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tm-notification-heading h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.tm-notification-panel small {
+  color: var(--muted, #858b9d);
+  font-size: 12px;
+}
+
+.tm-notification-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(420px, 55vh);
+  overflow-y: auto;
+  margin: 14px 0;
+}
+
+.tm-notification-item {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border, #242835);
+  border-radius: 9px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.tm-notification-item.is-unread {
+  border-left: 3px solid #a78bfa;
+  background: rgba(167, 139, 250, 0.06);
+}
+
+.tm-notification-trigger:focus-visible,
+.tm-notification-panel button:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .tm-notification-panel {
+    position: fixed;
+    top: 72px;
+    right: 12px;
+    width: calc(100vw - 24px);
+    box-sizing: border-box;
+  }
+}

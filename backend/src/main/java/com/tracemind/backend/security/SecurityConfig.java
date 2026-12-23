@@ -74,6 +74,19 @@ public class SecurityConfig {
                                 "/api/v1/auth/logout"
                         ).authenticated()
 
+                        // Notification and activity operations
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/notifications",
+                                "/api/v1/notifications/unread-count",
+                                "/api/v1/workspaces/*/activity"
+                        ).hasRole("USER")
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/notifications/*/read"
+                        ).hasRole("USER")
+
                         // Workspace operations
                         .requestMatchers(
                                 HttpMethod.GET,

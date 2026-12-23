@@ -133,7 +133,48 @@ function pagination(page: number, size: number): string {
   }).toString();
 }
 
+export interface WorkspaceActivity {
+  id: string;
+  workspaceId: string;
+  actorId: string;
+  eventType: string;
+  resourceId: string | null;
+  createdAt: string;
+}
+
+export interface UserNotification extends WorkspaceActivity {
+  readAt: string | null;
+}
+
 export const workspaceApi = {
+  notifications: (page = 0, size = 20, signal?: AbortSignal) =>
+    get<Page<UserNotification>>(
+      `/notifications?${pagination(page, size)}`, signal,
+    ),
+
+  unreadCount: (signal?: AbortSignal) =>
+    get<{ unreadCount: number }>(
+      "/notifications/unread-count", signal,
+    ),
+
+  markNotificationRead: (notificationId: string, signal?: AbortSignal) =>
+    post<UserNotification>(
+      `/notifications/${id(notificationId)}/read`,
+      undefined,
+      signal,
+    ),
+
+  activity: (
+    workspaceId: string,
+    page = 0,
+    size = 20,
+    signal?: AbortSignal,
+  ) =>
+    get<Page<WorkspaceActivity>>(
+      `${root(workspaceId)}/activity?${pagination(page, size)}`,
+      signal,
+    ),
+
   list: (signal?: AbortSignal) =>
     get<Workspace[]>("/workspaces", signal),
 
