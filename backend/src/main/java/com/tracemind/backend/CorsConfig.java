@@ -19,6 +19,7 @@ public class CorsConfig {
                                 "http://localhost:5174",
                                 "http://127.0.0.1:5174",
                                 "http://127.0.0.1:5175",
+                                "http://127.0.0.1:5176",
                                 "https://tracemind-frontend.onrender.com"
                         )
                         .allowedMethods("GET", "POST", "DELETE", "OPTIONS")

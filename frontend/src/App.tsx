@@ -11,6 +11,7 @@ import {
   type FormEvent,
 } from "react";
 
+import WorkspaceDashboard from "./WorkspaceDashboard";
 import "./App.css";
 
 const DependencyGraph = lazy(() => import("./DependencyGraph"));
@@ -1453,14 +1454,14 @@ function App({ user, onLogout }: AppProps) {
           </div>
         </a>
 
-        <div className="workspace-switcher">
+        <a className="workspace-switcher" href="#team-workspaces">
           <span className="workspace-avatar">{initials}</span>
           <span className="workspace-copy">
             <strong>Personal workspace</strong>
             <small>Free workspace</small>
           </span>
-          <span className="switcher-arrow">⌄</span>
-        </div>
+          <span className="switcher-arrow">→</span>
+        </a>
 
         <div className="sidebar-scroll">
         <p className="nav-label">WORKSPACE</p>
@@ -1476,6 +1477,13 @@ function App({ user, onLogout }: AppProps) {
           <a className="nav-item" href="#insights">
             <span>✳</span> AI insights
             <span className="soon-tag">BETA</span>
+          </a>
+        </nav>
+
+        <p className="nav-label tools-label">COLLABORATION</p>
+        <nav className="sidebar-nav">
+          <a className="nav-item" href="#team-workspaces">
+            <span>◎</span> Team workspaces
           </a>
         </nav>
 
@@ -3208,6 +3216,8 @@ function App({ user, onLogout }: AppProps) {
               )}
             </form>
           </section>
+
+          <WorkspaceDashboard />
 
           <footer className="app-footer">
             <span>

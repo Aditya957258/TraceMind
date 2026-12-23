@@ -226,7 +226,10 @@ export async function apiRequest(
   if (dashboardRequest) {
     dashboardRequests.add(controller);
   }
-  const timeoutMs = path.startsWith("/pull-request-intelligence/")
+  const timeoutMs = (
+    path.startsWith("/pull-request-intelligence/") ||
+    /^\/workspaces\/[^/]+\/projects\/[^/]+\/reports\/pull-request$/.test(path)
+  )
     ? 420_000
     : path.startsWith("/repository-intelligence/")
       ? 300_000

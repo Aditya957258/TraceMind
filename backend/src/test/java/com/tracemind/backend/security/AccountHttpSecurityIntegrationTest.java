@@ -660,6 +660,7 @@ class AccountHttpSecurityIntegrationTest {
             throws Exception {
 
         var browser = new Browser();
+
         var account = register(browser);
 
         login(browser, account);
