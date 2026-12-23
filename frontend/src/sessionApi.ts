@@ -1,8 +1,5 @@
-const API_BASE =
-  import.meta.env.VITE_API_BASE_URL ??
-  (import.meta.env.DEV
-    ? "http://localhost:8081/api/v1"
-    : "https://tracemind-api-aditya-5ivx.onrender.com/api/v1");
+// Use same-origin routing in development and production.
+const API_BASE = "/api/v1";
 
 export type UserIdentity = {
   id: string;
@@ -274,9 +271,7 @@ export async function apiRequest(
         headers.set("Content-Type", "application/json");
       }
 
-      const base = import.meta.env.DEV
-        ? "/api/v1"
-        : API_BASE;
+      const base = API_BASE;
 
       if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
         const csrf = await fetchCsrfToken(
