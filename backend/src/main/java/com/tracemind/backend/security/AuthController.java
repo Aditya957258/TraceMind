@@ -36,6 +36,8 @@ public class AuthController {
     private final AccountRegistrationService registration;
     private final AccountAuthenticationService authentication;
 
+    private final AuthenticationRateLimits rateLimits;
+
     private final Semaphore credentialPermit =
             new Semaphore(2);
 
@@ -47,10 +49,12 @@ public class AuthController {
 
     public AuthController(
             AccountRegistrationService registration,
-            AccountAuthenticationService authentication) {
+            AccountAuthenticationService authentication,
+            AuthenticationRateLimits rateLimits) {
 
         this.registration = registration;
         this.authentication = authentication;
+        this.rateLimits = rateLimits;
     }
 
     @GetMapping("/csrf")
@@ -67,6 +71,12 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<UserIdentity> register(
             @RequestBody RegistrationRequest input) {
+
+        var decision = rateLimits.registration();
+
+        if (!decision.allowed()) {
+            return rateLimited(decision);
+        }
 
         acquirePermit();
 
@@ -85,6 +95,12 @@ public class AuthController {
             @RequestBody LoginRequest input,
             HttpServletRequest request,
             HttpServletResponse response) {
+
+        var decision = rateLimits.login(input.email());
+
+        if (!decision.allowed()) {
+            return rateLimited(decision);
+        }
 
         acquirePermit();
 
@@ -150,6 +166,17 @@ public class AuthController {
                 request, response, principal);
 
         return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .build();
+    }
+
+    private static <T> ResponseEntity<T> rateLimited(
+            BoundedRateLimiter.Decision decision) {
+
+        return ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After",
+                        Long.toString(decision.retryAfterSeconds()))
                 .cacheControl(CacheControl.noStore())
                 .build();
     }

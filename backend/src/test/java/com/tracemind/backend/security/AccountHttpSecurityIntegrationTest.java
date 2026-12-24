@@ -48,6 +48,24 @@ class AccountHttpSecurityIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    private static final java.util.concurrent.atomic.AtomicLong
+            RATE_CLOCK = new java.util.concurrent.atomic.AtomicLong();
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class RateLimitTestConfiguration {
+
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        AuthenticationRateLimits testRateLimits() {
+            return new AuthenticationRateLimits(RATE_CLOCK::get);
+        }
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void advanceRateLimitWindow() {
+        RATE_CLOCK.addAndGet(Duration.ofMinutes(6).toNanos());
+    }
+
     private static final String PASSWORD =
             "TraceMind-Test-Password-2026!";
 
@@ -209,6 +227,112 @@ class AccountHttpSecurityIntegrationTest {
         UUID.fromString(id);
 
         return id;
+    }
+
+    @Test
+    void throttlesRepeatedLoginAttemptsThroughHttp() throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        String csrf = browser.csrf();
+
+        for (int i = 0; i < 10; i++) {
+            status(401, browser.request(
+                    "POST", "/auth/login",
+                    Map.of(
+                        "email", account.email(),
+                        "password", "IncorrectPassword123"),
+                    null, csrf));
+        }
+
+        var denied = browser.request(
+                "POST", "/auth/login",
+                Map.of(
+                    "email", account.email().toUpperCase(
+                            java.util.Locale.ROOT),
+                    "password", PASSWORD),
+                null, csrf);
+
+        status(429, denied);
+
+        assertEquals("300",
+                denied.headers().firstValue("Retry-After")
+                        .orElseThrow());
+
+        assertTrue(denied.headers()
+                .firstValue("Cache-Control")
+                .orElseThrow().contains("no-store"));
+
+        var otherBrowser = new Browser();
+        var otherAccount = register(otherBrowser);
+        login(otherBrowser, otherAccount);
+    }
+
+    @Test
+    void throttlesRegistrationThroughHttp() throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        String csrf = browser.csrf();
+
+        var duplicate = Map.of(
+                "email", account.email(),
+                "displayName", "Security Test",
+                "password", PASSWORD);
+
+        for (int i = 0; i < 29; i++) {
+            status(409, browser.request(
+                    "POST", "/auth/register",
+                    duplicate, null, csrf));
+        }
+
+        var denied = browser.request(
+                "POST", "/auth/register",
+                Map.of(
+                    "email", UUID.randomUUID() + "@example.test",
+                    "displayName", "Rate Limit Test",
+                    "password", PASSWORD),
+                null, csrf);
+
+        status(429, denied);
+
+        assertEquals("60",
+                denied.headers().firstValue("Retry-After")
+                        .orElseThrow());
+
+        assertTrue(denied.headers()
+                .firstValue("Cache-Control")
+                .orElseThrow().contains("no-store"));
+
+        RATE_CLOCK.addAndGet(Duration.ofMinutes(1).toNanos());
+
+        register(new Browser());
+    }
+
+    @Test
+    void restoresLoginAfterRateLimitExpires() throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+        String csrf = browser.csrf();
+
+        var credentials = Map.of(
+                "email", account.email(),
+                "password", "IncorrectPassword123");
+
+        for (int i = 0; i < 10; i++) {
+            status(401, browser.request(
+                    "POST", "/auth/login",
+                    credentials, null, csrf));
+        }
+
+        status(429, browser.request(
+                "POST", "/auth/login",
+                credentials, null, csrf));
+
+        RATE_CLOCK.addAndGet(Duration.ofMinutes(5).toNanos());
+
+        login(browser, account);
     }
 
     @Test
