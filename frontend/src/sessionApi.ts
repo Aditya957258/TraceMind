@@ -399,3 +399,33 @@ export async function apiRequest(
     callerSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
+
+
+export async function changeAccountPassword(
+  accountId: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  if (!accountId || activeAccountId !== accountId) {
+    throw new ApiRequestError(401, "No active account.");
+  }
+
+  const generation = sessionGeneration;
+
+  await apiRequest("/auth/change-password", {
+    method: "POST",
+    headers: {
+      "X-TraceMind-Account": accountId,
+    },
+    body: JSON.stringify({
+      currentPassword,
+      newPassword,
+    }),
+  });
+
+  if (generation !== sessionGeneration) {
+    throw new Error("Session changed. Please sign in again.");
+  }
+
+  bindSessionAccount(null);
+}

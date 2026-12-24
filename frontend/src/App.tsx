@@ -13,6 +13,7 @@ import {
 
 import WorkspaceDashboard from "./WorkspaceDashboard";
 import NotificationCenter from "./NotificationCenter";
+import AccountSecurity from "./AccountSecurity";
 import "./App.css";
 
 const DependencyGraph = lazy(() => import("./DependencyGraph"));
@@ -711,9 +712,10 @@ function findImpactedFiles(
 type AppProps = {
   user: UserIdentity;
   onLogout: () => Promise<void>;
+  onPasswordChanged: () => void;
 };
 
-function App({ user, onLogout }: AppProps) {
+function App({ user, onLogout, onPasswordChanged }: AppProps) {
   const initials = user.displayName
     .trim()
     .split(/\s+/)
@@ -723,6 +725,7 @@ function App({ user, onLogout }: AppProps) {
 
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [securityOpen, setSecurityOpen] = useState(false);
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -1558,7 +1561,23 @@ function App({ user, onLogout }: AppProps) {
             <button
               type="button"
               className="auth-logout-button"
-              disabled={loggingOut}
+              disabled={loggingOut || securityOpen}
+              onClick={() => setSecurityOpen(true)}
+            >
+              Account security
+            </button>
+
+            {securityOpen && (
+              <AccountSecurity
+                accountId={user.id}
+                onClose={() => setSecurityOpen(false)}
+                onSuccess={onPasswordChanged}
+              />
+            )}
+            <button
+              type="button"
+              className="auth-logout-button"
+              disabled={loggingOut || securityOpen}
               onClick={() => void handleLogout()}
             >
               {loggingOut ? "Signing out..." : "Sign out"}

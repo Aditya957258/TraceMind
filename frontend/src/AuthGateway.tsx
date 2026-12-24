@@ -226,6 +226,19 @@ export default function AuthGateway() {
     );
   }
 
+  function passwordChanged() {
+    bindSessionAccount(null);
+    setUser(null);
+    setPassword("");
+    setEmail("");
+    setDisplayName("");
+    setMode("login");
+    setError("");
+    setNotice(
+      "Password changed successfully. Sign in with your new password.",
+    );
+  }
+
   function switchMode() {
     if (busy) return;
 
@@ -244,6 +257,7 @@ export default function AuthGateway() {
         key={user.id}
         user={user}
         onLogout={logout}
+        onPasswordChanged={passwordChanged}
       />
     );
   }

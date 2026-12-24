@@ -1,0 +1,141 @@
+.account-security-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 26px;
+  margin: auto;
+  border: 1px solid #403653;
+  border-radius: 16px;
+  background: #171522;
+  color: #f1effa;
+  box-shadow: 0 24px 80px #0008;
+}
+
+.account-security-dialog::backdrop {
+  background: #080711b8;
+  backdrop-filter: blur(4px);
+}
+
+.account-security-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.account-security-header span {
+  color: #b7a5ff;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  font-weight: 700;
+}
+
+.account-security-header h2 {
+  margin: 8px 0 0;
+  font-size: 24px;
+}
+
+.account-security-dialog p,
+.account-security-form small {
+  color: #a4aec2;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.account-security-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.account-security-form label {
+  display: grid;
+  gap: 8px;
+  color: #ded9ed;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-security-form input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 13px;
+  border: 1px solid #403653;
+  border-radius: 8px;
+  background: #100e19;
+  color: #fff;
+  font: inherit;
+}
+
+.account-security-dialog button {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid #403653;
+  border-radius: 8px;
+  background: #211c30;
+  color: #ded9ed;
+  font: inherit;
+  cursor: pointer;
+}
+
+.account-security-dialog :focus-visible {
+  outline: 2px solid #b7a5ff;
+  outline-offset: 3px;
+}
+
+.account-security-dialog button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.account-security-visibility {
+  justify-self: start;
+}
+
+.account-security-warning,
+.account-security-error {
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.account-security-warning {
+  border: 1px solid #725627;
+  background: #382a18;
+  color: #f5d397;
+}
+
+.account-security-error {
+  border: 1px solid #763646;
+  background: #351c29;
+  color: #fda4af;
+}
+
+.account-security-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.account-security-actions button[type="submit"] {
+  background: #7856d8;
+  border-color: #9476ed;
+  color: white;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .account-security-dialog {
+    padding: 20px;
+  }
+
+  .account-security-actions button {
+    flex: 1;
+    min-height: 44px;
+  }
+}
