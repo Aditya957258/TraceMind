@@ -374,7 +374,8 @@ class WorkspaceReportIntegrationTest {
 
         when(intelligence.analyze(
                 "owner", "repository", 42, true))
-                .thenReturn(payload("b"), payload("c"));
+                .thenReturn(payload("b"))
+                .thenReturn(payload("c"));
 
         UUID previous = generate(team, team.owner());
         UUID current = generate(team, team.owner());
