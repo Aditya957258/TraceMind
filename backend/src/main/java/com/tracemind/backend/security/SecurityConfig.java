@@ -76,7 +76,8 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.POST,
-                                "/api/v1/auth/logout"
+                                "/api/v1/auth/logout",
+                                "/api/v1/auth/change-password"
                         ).authenticated()
 
                         // Notification and activity operations

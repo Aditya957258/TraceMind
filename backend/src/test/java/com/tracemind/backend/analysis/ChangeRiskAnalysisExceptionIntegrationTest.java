@@ -51,6 +51,7 @@ class ChangeRiskAnalysisExceptionIntegrationTest {
         return get(path)
                 .servletPath(path)
                 .with(user(accountId).roles("USER"))
+                .sessionAttr("TRACEMIND_CREDENTIAL_VERSION", 0L)
                 .header("X-TraceMind-Account", accountId);
     }
 

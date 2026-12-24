@@ -29,6 +29,9 @@ public class UserAccount {
     private String passwordHash;
 
     @Column(nullable = false)
+    private long credentialVersion = 0;
+
+    @Column(nullable = false)
     private boolean enabled;
 
     @Column(nullable = false, updatable = false)
@@ -64,6 +67,16 @@ public class UserAccount {
 
     String passwordHash() {
         return passwordHash;
+    }
+
+    long credentialVersion() {
+        return credentialVersion;
+    }
+
+    void replacePasswordHash(String hash) {
+        long nextVersion = Math.incrementExact(credentialVersion);
+        this.passwordHash = hash;
+        this.credentialVersion = nextVersion;
     }
 
     public boolean isEnabled() {

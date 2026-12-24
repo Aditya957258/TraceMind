@@ -83,7 +83,7 @@ public class AccountRegistrationService {
         return name;
     }
 
-    private static String validatePassword(String password) {
+    static String validatePassword(String password) {
 
         if (password == null || password.length() > 72) {
             throw invalid("Invalid password length");

@@ -37,6 +37,7 @@ public class AuthController {
     private final AccountAuthenticationService authentication;
 
     private final AuthenticationRateLimits rateLimits;
+    private final AccountPasswordService passwords;
 
     private final Semaphore credentialPermit =
             new Semaphore(2);
@@ -50,11 +51,13 @@ public class AuthController {
     public AuthController(
             AccountRegistrationService registration,
             AccountAuthenticationService authentication,
-            AuthenticationRateLimits rateLimits) {
+            AuthenticationRateLimits rateLimits,
+            AccountPasswordService passwords) {
 
         this.registration = registration;
         this.authentication = authentication;
         this.rateLimits = rateLimits;
+        this.passwords = passwords;
     }
 
     @GetMapping("/csrf")
@@ -105,8 +108,10 @@ public class AuthController {
         acquirePermit();
 
         try {
-            UserIdentity user = authentication.authenticate(
+            var authenticated = authentication.authenticateSession(
                     input.email(), input.password());
+
+            UserIdentity user = authenticated.user();
 
             var previous = request.getSession(false);
 
@@ -117,6 +122,10 @@ public class AuthController {
             var session = request.getSession(true);
 
             session.setMaxInactiveInterval(30 * 60);
+
+            session.setAttribute(
+                    "TRACEMIND_CREDENTIAL_VERSION",
+                    authenticated.credentialVersion());
 
             var principal =
                     UsernamePasswordAuthenticationToken.authenticated(
@@ -154,6 +163,55 @@ public class AuthController {
                 .cacheControl(CacheControl.noStore())
                 .body(authentication.currentUser(
                         principal.getName()));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<Void> changePassword(
+            @RequestBody PasswordChangeRequest input,
+            HttpServletRequest request,
+            HttpServletResponse response,
+            Authentication principal) {
+
+        var session = request.getSession(false);
+
+        Object version = session == null
+                ? null
+                : session.getAttribute(
+                        "TRACEMIND_CREDENTIAL_VERSION");
+
+        if (principal == null
+                || !(version instanceof Long credentialVersion)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Invalid credentials or session");
+        }
+
+        var decision = rateLimits.changePassword(
+                principal.getName());
+
+        if (!decision.allowed()) {
+            return rateLimited(decision);
+        }
+
+        acquirePermit();
+
+        try {
+            passwords.changePassword(
+                    java.util.UUID.fromString(principal.getName()),
+                    credentialVersion,
+                    input);
+
+            new SecurityContextLogoutHandler().logout(
+                    request, response, principal);
+
+            return ResponseEntity.noContent()
+                    .cacheControl(CacheControl.noStore())
+                    .build();
+
+        } finally {
+            credentialPermit.release();
+        }
     }
 
     @PostMapping("/logout")

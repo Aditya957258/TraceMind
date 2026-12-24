@@ -2058,4 +2058,178 @@ class AccountHttpSecurityIntegrationTest {
                 "GET", route, null, viewer.id(), null));
     }
 
+
+    @Test
+    void changesPasswordAndRevokesAllExistingSessions()
+            throws Exception {
+
+        var first = new Browser();
+        var second = new Browser();
+
+        var account = register(first);
+
+        login(first, account);
+        login(second, account);
+
+        String newPassword = "TraceMind-New-Password-2026!";
+
+        var input = Map.of(
+                "currentPassword", PASSWORD,
+                "newPassword", newPassword);
+
+        status(200, first.request(
+                "GET", "/auth/me", null, null, null));
+
+        status(200, second.request(
+                "GET", "/auth/me", null, null, null));
+
+        var changed = first.request(
+                "POST", "/auth/change-password",
+                input, account.id(), first.csrf());
+
+        status(204, changed);
+
+        assertTrue(changed.headers()
+                .firstValue("Cache-Control")
+                .orElse("").contains("no-store"));
+
+        status(401, first.request(
+                "GET", "/auth/me", null, null, null));
+
+        status(401, second.request(
+                "GET", "/auth/me", null, null, null));
+
+        var fresh = new Browser();
+
+        status(401, fresh.request(
+                "POST", "/auth/login",
+                Map.of(
+                    "email", account.email(),
+                    "password", PASSWORD),
+                null, fresh.csrf()));
+
+        var authenticated = fresh.request(
+                "POST", "/auth/login",
+                Map.of(
+                    "email", account.email(),
+                    "password", newPassword),
+                null, fresh.csrf());
+
+        status(200, authenticated);
+
+        assertEquals(account.id(),
+                mapper.readTree(authenticated.body())
+                        .path("id").asString());
+
+        status(200, fresh.request(
+                "GET", "/auth/me", null, null, null));
+    }
+
+    @Test
+    void protectsPasswordChangeWithCsrfAndAccountBinding()
+            throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+
+        login(browser, account);
+
+        var input = Map.of(
+                "currentPassword", PASSWORD,
+                "newPassword", "TraceMind-New-Password-2026!");
+
+        var anonymous = new Browser();
+
+        status(401, anonymous.request(
+                "POST", "/auth/change-password",
+                input, account.id(), anonymous.csrf()));
+
+        status(403, browser.request(
+                "POST", "/auth/change-password",
+                input, account.id(), null));
+
+        status(401, browser.request(
+                "POST", "/auth/change-password",
+                input, null, browser.csrf()));
+
+        status(401, browser.request(
+                "POST", "/auth/change-password",
+                input, UUID.randomUUID().toString(),
+                browser.csrf()));
+
+        status(401, browser.request(
+                "POST", "/auth/change-password",
+                Map.of(
+                    "currentPassword", "Incorrect-Password!",
+                    "newPassword", "TraceMind-New-Password-2026!"),
+                account.id(), browser.csrf()));
+
+        status(400, browser.request(
+                "POST", "/auth/change-password",
+                Map.of(
+                    "currentPassword", PASSWORD,
+                    "newPassword", PASSWORD),
+                account.id(), browser.csrf()));
+
+        status(200, browser.request(
+                "GET", "/auth/me", null, null, null));
+
+        var fresh = new Browser();
+        login(fresh, account);
+    }
+
+    @Test
+    void throttlesPasswordChangesAndRestoresAllowance()
+            throws Exception {
+
+        var browser = new Browser();
+        var account = register(browser);
+
+        login(browser, account);
+
+        var invalid = Map.of(
+                "currentPassword", "Incorrect-Password!",
+                "newPassword", "TraceMind-New-Password-2026!");
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+
+            status(401, browser.request(
+                    "POST", "/auth/change-password",
+                    invalid, account.id(), browser.csrf()));
+        }
+
+        var limited = browser.request(
+                "POST", "/auth/change-password",
+                invalid, account.id(), browser.csrf());
+
+        status(429, limited);
+
+        long retryAfter = Long.parseLong(
+                limited.headers()
+                        .firstValue("Retry-After")
+                        .orElseThrow());
+
+        assertTrue(retryAfter > 0);
+        assertTrue(retryAfter <= 900);
+
+        var second = new Browser();
+        var otherAccount = register(second);
+
+        login(second, otherAccount);
+
+        status(401, second.request(
+                "POST", "/auth/change-password",
+                invalid, otherAccount.id(), second.csrf()));
+
+        RATE_CLOCK.addAndGet(
+                Duration.ofMinutes(16).toNanos());
+
+        status(204, browser.request(
+                "POST", "/auth/change-password",
+                Map.of(
+                    "currentPassword", PASSWORD,
+                    "newPassword", "TraceMind-New-Password-2026!"),
+                account.id(), browser.csrf()));
+    }
+
 }

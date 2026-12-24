@@ -48,7 +48,8 @@ final class ActiveAccountFilter extends OncePerRequestFilter {
                     path.startsWith("/api/v1/")
                     && !path.equals("/api/v1/health")
                     && (!path.startsWith("/api/v1/auth/")
-                        || path.equals("/api/v1/auth/logout"));
+                        || path.equals("/api/v1/auth/logout")
+                         || path.equals("/api/v1/auth/change-password"));
 
             if (accountScoped) {
                 String expected = request.getHeader(
@@ -69,8 +70,22 @@ final class ActiveAccountFilter extends OncePerRequestFilter {
             }
 
             try {
-                accounts.currentUser(
-                        authentication.getName());
+                var session = request.getSession(false);
+
+                Object version = session == null
+                        ? null
+                        : session.getAttribute(
+                                "TRACEMIND_CREDENTIAL_VERSION");
+
+                if (!(version instanceof Long credentialVersion)) {
+                    throw new ResponseStatusException(
+                            org.springframework.http.HttpStatus.UNAUTHORIZED,
+                            "Invalid credentials or session");
+                }
+
+                accounts.validateSession(
+                        authentication.getName(),
+                        credentialVersion);
 
             } catch (ResponseStatusException failure) {
 

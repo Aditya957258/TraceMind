@@ -30,6 +30,18 @@ public class AccountAuthenticationService {
             String inputEmail,
             String password) {
 
+        return authenticateSession(inputEmail, password).user();
+    }
+
+    record AuthenticatedSession(
+            UserIdentity user,
+            long credentialVersion) {}
+
+    @Transactional(readOnly = true)
+    public AuthenticatedSession authenticateSession(
+            String inputEmail,
+            String password) {
+
         if (password == null
                 || password.length() > 72
                 || password.getBytes(
@@ -66,7 +78,9 @@ public class AccountAuthenticationService {
             throw unauthorized();
         }
 
-        return UserIdentity.from(account);
+        return new AuthenticatedSession(
+                UserIdentity.from(account),
+                account.credentialVersion());
     }
 
     @Transactional(readOnly = true)
@@ -111,6 +125,28 @@ public class AccountAuthenticationService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Invitation recipient unavailable"));
+    }
+
+    @Transactional(readOnly = true)
+    public void validateSession(
+            String principal,
+            long credentialVersion) {
+
+        java.util.UUID id;
+
+        try {
+            id = java.util.UUID.fromString(principal);
+        } catch (IllegalArgumentException failure) {
+            throw unauthorized();
+        }
+
+        repository.findById(id)
+                .filter(UserAccount::isEnabled)
+                .filter(account ->
+                        account.credentialVersion()
+                                == credentialVersion)
+                .orElseThrow(
+                        AccountAuthenticationService::unauthorized);
     }
 
     private static ResponseStatusException unauthorized() {
