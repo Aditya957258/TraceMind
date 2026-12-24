@@ -8,6 +8,7 @@ RUN apt-get update \
 COPY . .
 RUN chmod +x mvnw
 RUN ./mvnw -DskipTests package
+RUN javac --add-modules jdk.httpserver ReleaseMaintenanceServer.java
 
 FROM eclipse-temurin:25-jre
 WORKDIR /app
@@ -16,6 +17,7 @@ COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscale
 COPY --from=tailscale /usr/local/bin/tailscaled /usr/local/bin/tailscaled
 COPY --from=build /app/target/*.jar /app/app.jar
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
+COPY --from=build /app/ReleaseMaintenanceServer.class /app/ReleaseMaintenanceServer.class
 
 RUN chmod +x /app/docker-entrypoint.sh
 

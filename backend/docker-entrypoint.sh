@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 
+if [ "${TRACEMIND_RELEASE_MAINTENANCE:-false}" = "true" ]; then
+    exec java --add-modules jdk.httpserver -cp /app ReleaseMaintenanceServer
+fi
+
 SOCKET="/var/run/tailscale/tailscaled.sock"
 AUTH_FILE="/tmp/tailscale-authkey"
 LOG_FILE="/tmp/tailscaled.log"
