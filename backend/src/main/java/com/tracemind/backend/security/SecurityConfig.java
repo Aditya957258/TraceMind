@@ -42,6 +42,11 @@ public class SecurityConfig {
                         org.springframework.security.web.access
                                 .intercept.AuthorizationFilter.class)
 
+                .addFilterAfter(
+                        new AnalysisRateLimitFilter(),
+                        org.springframework.security.web.access
+                                .intercept.AuthorizationFilter.class)
+
                 .cors(Customizer.withDefaults())
                 .csrf(Customizer.withDefaults())
 

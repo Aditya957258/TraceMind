@@ -110,6 +110,31 @@ async function readResponse(
   }
 }
 
+function rateLimitMessage(
+  retryAfter: string | null,
+): string {
+  const fallback =
+    "Too many requests. Please wait and try again.";
+
+  if (!retryAfter || !/^\d+$/.test(retryAfter)) {
+    return fallback;
+  }
+
+  const seconds = Number(retryAfter);
+
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) {
+    return fallback;
+  }
+
+  const minutes = Math.ceil(seconds / 60);
+
+  const duration = seconds < 60
+    ? `${seconds} second${seconds === 1 ? "" : "s"}`
+    : `${minutes} minute${minutes === 1 ? "" : "s"}`;
+
+  return `Too many requests. Please try again in ${duration}.`;
+}
+
 function getErrorMessage(
   data: unknown,
   status: number,
@@ -361,7 +386,9 @@ export async function apiRequest(
 
       throw new ApiRequestError(
         response.status,
-        getErrorMessage(data, response.status),
+        response.status === 429
+          ? rateLimitMessage(response.headers.get("Retry-After"))
+          : getErrorMessage(data, response.status),
       );
     }
 

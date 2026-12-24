@@ -229,6 +229,184 @@ class AccountHttpSecurityIntegrationTest {
         return id;
     }
 
+    private static final String ANALYSIS_ROUTE =
+            "/pull-request-intelligence/example/tracemind/42";
+
+    private void mockAnalysisResponse() {
+
+        org.mockito.Mockito.when(
+                reportIntelligence.analyze(
+                        "example", "tracemind", 42, false))
+                .thenReturn(Map.of("status", "TEST_OK"));
+    }
+
+    private void consumeAnalysisAllowance(
+            Browser browser, Account account) throws Exception {
+
+        for (int i = 0; i < 10; i++) {
+            status(200, browser.request(
+                    "GET", ANALYSIS_ROUTE,
+                    null, account.id(), null));
+        }
+    }
+
+    @Test
+    void throttlesAuthenticatedAnalysisThroughHttp()
+            throws Exception {
+
+        mockAnalysisResponse();
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        consumeAnalysisAllowance(browser, account);
+
+        var denied = browser.request(
+                "GET", ANALYSIS_ROUTE,
+                null, account.id(), null);
+
+        status(429, denied);
+
+        long retry = Long.parseLong(
+                denied.headers().firstValue("Retry-After")
+                        .orElseThrow());
+
+        assertTrue(retry >= 1 && retry <= 300);
+
+        assertTrue(denied.headers()
+                .firstValue("Cache-Control")
+                .orElseThrow().contains("no-store"));
+
+        assertEquals(429,
+                mapper.readTree(denied.body())
+                        .path("status").asInt());
+
+        status(200, browser.request(
+                "GET", "/projects",
+                null, account.id(), null));
+
+        org.mockito.Mockito.verify(
+                reportIntelligence,
+                org.mockito.Mockito.times(10))
+                .analyze("example", "tracemind", 42, false);
+    }
+
+    @Test
+    void isolatesAnalysisAllowanceBetweenAccountsThroughHttp()
+            throws Exception {
+
+        mockAnalysisResponse();
+
+        var first = new Browser();
+        var firstAccount = register(first);
+        login(first, firstAccount);
+
+        consumeAnalysisAllowance(first, firstAccount);
+
+        status(429, first.request(
+                "GET", ANALYSIS_ROUTE,
+                null, firstAccount.id(), null));
+
+        var second = new Browser();
+        var secondAccount = register(second);
+        login(second, secondAccount);
+
+        status(200, second.request(
+                "GET", ANALYSIS_ROUTE,
+                null, secondAccount.id(), null));
+
+        org.mockito.Mockito.verify(
+                reportIntelligence,
+                org.mockito.Mockito.times(11))
+                .analyze("example", "tracemind", 42, false);
+    }
+
+    @Test
+    void rejectsUnauthorizedAnalysisBeforeConsumingAllowance()
+            throws Exception {
+
+        mockAnalysisResponse();
+
+        var browser = new Browser();
+        var account = register(browser);
+
+        var anonymous = new Browser();
+
+        for (int i = 0; i < 11; i++) {
+            status(401, anonymous.request(
+                    "GET", ANALYSIS_ROUTE,
+                    null, account.id(), null));
+        }
+
+        login(browser, account);
+
+        for (int i = 0; i < 11; i++) {
+            status(401, browser.request(
+                    "GET", ANALYSIS_ROUTE,
+                    null, UUID.randomUUID().toString(), null));
+        }
+
+        status(401, browser.request(
+                "GET", ANALYSIS_ROUTE,
+                null, null, null));
+
+        org.mockito.Mockito.verifyNoInteractions(
+                reportIntelligence);
+
+        consumeAnalysisAllowance(browser, account);
+
+        status(429, browser.request(
+                "GET", ANALYSIS_ROUTE,
+                null, account.id(), null));
+
+        org.mockito.Mockito.verify(
+                reportIntelligence,
+                org.mockito.Mockito.times(10))
+                .analyze("example", "tracemind", 42, false);
+    }
+
+    @Test
+    void rejectsInvalidCsrfBeforeConsumingAnalysisAllowance()
+            throws Exception {
+
+        mockAnalysisResponse();
+
+        var browser = new Browser();
+        var account = register(browser);
+        login(browser, account);
+
+        String route = "/workspaces/"
+                + UUID.randomUUID()
+                + "/projects/"
+                + UUID.randomUUID()
+                + "/reports/pull-request";
+
+        var payload = Map.of(
+                "pullRequestNumber", 42,
+                "includeAiReview", false);
+
+        for (int i = 0; i < 11; i++) {
+            status(403, browser.request(
+                    "POST", route,
+                    payload, account.id(), null));
+        }
+
+        org.mockito.Mockito.verifyNoInteractions(
+                reportIntelligence);
+
+        consumeAnalysisAllowance(browser, account);
+
+        status(429, browser.request(
+                "GET", ANALYSIS_ROUTE,
+                null, account.id(), null));
+
+        org.mockito.Mockito.verify(
+                reportIntelligence,
+                org.mockito.Mockito.times(10))
+                .analyze("example", "tracemind", 42, false);
+    }
+
     @Test
     void throttlesRepeatedLoginAttemptsThroughHttp() throws Exception {
 
